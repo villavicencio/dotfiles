@@ -300,26 +300,36 @@ CLI response is captured only after a successful command, then validated before 
 selected fields; errors stop the block. A failed create or unreadable response may still
 have created a record: inspect it privately before retrying to avoid duplicates.
 
-First define this reader in that shell. Select the full approved merged commit from the
-review/merge record, not the checkout's `HEAD`. Confirm that `origin` is the bot's approved
-source repository and select its designated protected source branch (not a feature branch).
-Each read fetches that branch, requires the exact commit to be on its history, and reads
-only Git object bytes from that commit; dirty or differently checked-out worktree files
-are never inputs. An ancestry check proves inclusion, not approval: the selected commit
-must also be the one approved by the repository's review gate. Stop if any check fails.
+First prepare the source and define this reader in that shell. Select the full approved
+merged commit from the review/merge record, not the checkout's `HEAD`. Confirm that `origin`
+is the bot's approved source repository and select its designated protected source branch
+(not a feature branch). Preparation fetches that branch before resolving the approved
+commit, requires the exact commit to be on the fetched branch's history, and pins the reader
+to that commit. Run preparation once before staging begins; do not fetch or prepare again
+during the application, including after replacing `SOUL.md`. Each read uses only Git object
+bytes from the pinned commit; dirty or differently checked-out worktree files are never
+inputs. An ancestry check proves inclusion, not approval: the selected commit must also be
+the one approved by the repository's review gate. Stop if any check fails.
 
 ```sh
-reviewed_blob() (
+prepare_reviewed_source() {
+  reviewed_commit=
   source_repo="<approved-source-checkout>"
   source_dir="<bot-source-directory>" # Relative to the repository root.
   approved_commit="<full-approved-merged-commit>"
   source_branch="<designated-protected-source-branch>"
-  resolved=$(git -C "$source_repo" rev-parse --verify "$approved_commit^{commit}") || exit 1
-  [ "$resolved" = "$approved_commit" ] || exit 1
-  git -C "$source_repo" fetch --no-tags origin "refs/heads/$source_branch" || exit 1
-  git -C "$source_repo" merge-base --is-ancestor "$approved_commit" FETCH_HEAD || exit 1
-  git -C "$source_repo" cat-file blob "$approved_commit:$source_dir/$1" || exit 1
+  git -C "$source_repo" fetch --no-tags origin "refs/heads/$source_branch" || return 1
+  fetched_tip=$(git -C "$source_repo" rev-parse --verify 'FETCH_HEAD^{commit}') || return 1
+  resolved=$(git -C "$source_repo" rev-parse --verify "$approved_commit^{commit}") || return 1
+  [ "$resolved" = "$approved_commit" ] || return 1
+  git -C "$source_repo" merge-base --is-ancestor "$resolved" "$fetched_tip" || return 1
+  reviewed_commit=$resolved
+}
+reviewed_blob() (
+  [ -n "${reviewed_commit:-}" ] || exit 1
+  git -C "$source_repo" cat-file blob "$reviewed_commit:$source_dir/$1" || exit 1
 )
+prepare_reviewed_source
 ```
 
 ```sh
