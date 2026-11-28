@@ -286,9 +286,13 @@ text, bot identifiers or runtime metadata in a generic setup example.
 The examples below are synthetic templates, not commands to run during documentation
 work. Replace placeholders only during an authorized operator application. Run Orca on
 the bot host (or explicitly select its paired `--environment`); the source checkout must
-contain the reviewed, merged revision. Copy the charter verbatim to the bot's `SOUL.md`
-and compare it with `cmp -s` before starting a fresh chat (step 4 below). Apply only the
-charter in this block; schedule operations are separate.
+contain the reviewed, merged revision. Stage the charter inside the target directory,
+compare it with the approved source, then atomically replace the bot's ordinary `SOUL.md`
+file and compare the applied copy before starting a fresh chat (step 4 below). Pause for
+operator resolution if the target is missing, a symlink (including a dangling one), or
+anything other than an ordinary file; never silently replace a symlink. Keep other writers
+to this directory stopped throughout the application. Apply only the charter in this block;
+schedule operations are separate.
 
 Run these blocks with Bash or zsh, without shell tracing (`set -x`), which would expose
 prompt arguments. Subshells discard captured responses and prompts on every exit. Each
@@ -300,8 +304,25 @@ have created a record: inspect it privately before retrying to avoid duplicates.
 (
   source_dir="<approved-source-checkout>/<bot-source-directory>"
   bot_dir="$HOME/.orca/bots/<bot-folder>"
-  cp "$source_dir/SOUL.md" "$bot_dir/SOUL.md" || exit 1
-  cmp -s "$source_dir/SOUL.md" "$bot_dir/SOUL.md" || exit 1
+  target="$bot_dir/SOUL.md"
+  if [ -L "$target" ] || [ ! -f "$target" ]; then
+    printf '%s\n' 'STOP: SOUL.md must be an ordinary file; operator resolution required.' >&2
+    exit 1
+  fi
+  umask 077
+  staged=$(mktemp "$bot_dir/.SOUL.md.XXXXXX") || exit 1
+  trap 'rm -f "$staged"' EXIT
+  trap 'exit 1' HUP INT TERM
+  cp "$source_dir/SOUL.md" "$staged" || exit 1
+  chmod 600 "$staged" || exit 1
+  cmp -s "$source_dir/SOUL.md" "$staged" || exit 1
+  # Re-check immediately before rename; other writers must still be stopped.
+  if [ -L "$target" ] || [ ! -f "$target" ]; then
+    printf '%s\n' 'STOP: SOUL.md changed type; operator resolution required.' >&2
+    exit 1
+  fi
+  mv -f "$staged" "$target" || exit 1
+  cmp -s "$source_dir/SOUL.md" "$target" || exit 1
 )
 ```
 
@@ -327,9 +348,10 @@ For an authorized schedule application (step 11 below), create paused:
 )
 ```
 
-Record the returned automation id privately. Create paused, inspect the readback, then
-enable only when authorized. For an existing automation replace the create command inside
-the checked `response=$(...) || exit 1` assignment with `orca automations edit
+Record the returned automation id privately. Keep it paused through the schedule readback
+and prompt byte comparison below; any failed check stops application without enabling.
+For an existing automation replace the create command inside the checked
+`response=$(...) || exit 1` assignment with `orca automations edit
 "<automation-id>"` and the reviewed `--prompt`, schedule, `--timezone`, `--disabled` and
 `--json` flags. Load its prompt with the same sentinel technique above and validate the
 paused response with the same filter. An edit preserves its id and history. Always name an
@@ -355,12 +377,10 @@ same captured response, rather than validating one request and rendering another
 ```
 
 Check the stored `rrule` against the requested day and time, `timezone` against the exact
-IANA name, and `enabled` against the intended state. To enable, only when authorized,
-replace the `show` command in that checked assignment with `orca automations edit
-"<automation-id>" --enabled --json`, keeping the validation and field filter. Then repeat
-the `show` readback and verify `enabled` is `true`. Do not infer enabled status from a
-next-run time. `orca automations list --json` lists records under `.result.automations`;
-a single `show` uses `.result.automation`. Never print unfiltered create or edit JSON.
+approved IANA name, and `enabled` is `false`. Stop on any mismatch; keep the automation
+paused while comparing its prompt below. `orca automations list --json` lists records
+under `.result.automations`; a single `show` uses `.result.automation`. Never print
+unfiltered create or edit JSON.
 
 Verify the stored prompt's UTF-8 bytes without echoing it. `jq -r` adds a newline;
 `jq -j` does not. This checked pipeline streams directly to `cmp`, leaves no temporary
@@ -379,6 +399,16 @@ files, and stops on CLI or JSON errors, a missing prompt, or any byte mismatch:
   printf '%s\n' 'Stored prompt bytes match the reviewed source.'
 )
 ```
+
+Only after the prompt byte comparison above succeeds **and** the schedule readback
+matches the approved day, time and timezone with `enabled: false`, enable the automation
+if its approved intended state is enabled and the operator is authorized. Otherwise leave
+it paused. Any CLI error, invalid response or mismatch in either check blocks enablement.
+To enable, replace the `show` command in the checked readback assignment above with
+`orca automations edit "<automation-id>" --enabled --json`, keeping the validation and field
+filter. Then repeat the `show` readback and require `enabled` is `true`, with the schedule
+and timezone still matching the approved values. Stop and resolve any failure; neither an
+edit acknowledgement nor a next-run time proves the stored enabled state.
 
 Record the merged source commit, comparison outcome and schedule/enabled readback in the
 private operational record; do not print prompt text. These flags were checked read-only
@@ -528,4 +558,5 @@ bot's Codex session files). Check them again on a newer Orca.
     to create each approved schedule paused, or `orca automations edit` for an existing one,
     following [Applying reviewed bot charters and schedules](#applying-reviewed-bot-charters-and-schedules)
     above. Apply the merged prompt with its approved IANA timezone, compare stored prompt
-    bytes, and verify schedule and enabled state before enabling only when authorized.
+    bytes, and verify the schedule and paused state before enabling only when authorized.
+    After enabling, read back again and verify the enabled state and schedule.
