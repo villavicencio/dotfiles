@@ -368,7 +368,10 @@ prepare_reviewed_source
 For an authorized schedule application (step 11 below), privately record the existing
 automation IDs from a successful, complete `orca automations list --json` on the same
 host before creating. Stop if the list is unavailable or unreadable. Coordinate with
-other operators so nobody creates or edits automations during the operation. Create paused:
+other operators so nobody creates or edits automations during the operation. Privately
+record the intended automation name and the intended bot's stable `id` from
+`orca bot list --json` on that host. Stop if you cannot identify the intended bot
+unambiguously. Create paused:
 
 ```sh
 (
@@ -376,7 +379,7 @@ other operators so nobody creates or edits automations during the operation. Cre
   # Preserve all trailing newlines: plain command substitution would remove them.
   prompt=$(reviewed_blob "prompts/<schedule>.md" && printf '.') || exit 1
   prompt=${prompt%.}
-  response=$(orca automations create --bot "<bot-name>" --name "Example weekly review" \
+  response=$(orca automations create --bot "<approved-bot-selector>" --name "<approved-automation-name>" \
     --trigger weekly --day 2 --time 10:15 --timezone America/Los_Angeles \
     --prompt "$prompt" --disabled --json) || exit 1
   printf '%s' "$response" | jq -e '
@@ -408,8 +411,8 @@ in flight, or the candidate cannot be uniquely attributed, record the outcome as
 and stop for operator resolution. Leave all candidate records untouched and do not retry.
 For an edit, use only the original, known automation ID.
 
-For a positively identified record, privately `show` that ID and verify the returned ID
-and stored `enabled` field. If it is enabled, pause only that ID with
+For a positively identified record, privately `show` that ID and verify the returned ID,
+bot ID, automation name and stored `enabled` field. If its identity matches and it is enabled, pause only that ID with
 `orca automations edit "<automation-id>" --disabled --json` and independently `show` it
 again. Require the same ID and `enabled: false`; if readback cannot establish that state,
 record it as unknown and stop for operator resolution. Once confirmed paused, continue
@@ -419,19 +422,25 @@ Read back only the fields needed, without printing the prompt. Validate and rend
 same captured response, rather than validating one request and rendering another:
 
 ```sh
-(
+read_reviewed_automation() (
   set -o pipefail
-  automation_id="<automation-id>"
+  automation_id=$1
+  expected_bot_id=$2
+  expected_name=$3
   response=$(orca automations show "$automation_id" --json) || exit 1
-  printf '%s' "$response" | jq -e --arg id "$automation_id" '
+  printf '%s' "$response" | jq -e --arg id "$automation_id" \
+    --arg bot "$expected_bot_id" --arg name "$expected_name" '
     if .ok == true and (.result.automation | type == "object")
       and ($id | length > 0) and .result.automation.id == $id
+      and ($bot | length > 0) and .result.automation.bot.botId == $bot
+      and ($name | length > 0) and .result.automation.name == $name
       and (.result.automation.rrule | type == "string")
       and (.result.automation.timezone | type == "string")
       and (.result.automation.enabled | type == "boolean")
-    then .result.automation | {id, rrule, timezone, enabled}
-    else error("Invalid automation response") end' || exit 1
+    then .result.automation | {id, botId: .bot.botId, name, rrule, timezone, enabled}
+    else error("Automation identity or readback could not be verified") end' || exit 1
 )
+read_reviewed_automation "<automation-id>" "<approved-bot-id>" "<approved-automation-name>"
 ```
 
 Check the stored `rrule` against the requested day and time, `timezone` against the exact
@@ -467,11 +476,25 @@ Only after the prompt byte comparison above succeeds **and** the schedule readba
 matches the approved day, time and timezone with `enabled: false`, enable the automation
 if its approved intended state is enabled and the operator is authorized. Otherwise leave
 it paused. Any CLI error, invalid response or mismatch in either check blocks enablement.
-To enable, replace the `show` command in the checked readback assignment above with
-`orca automations edit "<automation-id>" --enabled --json`, keeping the validation and field
-filter. Then repeat the `show` readback and require `enabled` is `true`, with the schedule
-and timezone still matching the approved values. Stop and resolve any failure; neither an
-edit acknowledgement nor a next-run time proves the stored enabled state.
+Use the same approved identity for a fresh readback immediately before enabling. Keep
+other automation writers stopped through the final readback. A mismatch or unverifiable
+identity stops the block before the edit.
+
+```sh
+(
+  automation_id="<automation-id>"
+  expected_bot_id="<approved-bot-id>"
+  expected_name="<approved-automation-name>"
+  stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") || exit 1
+  printf '%s' "$stored" | jq -e '.enabled == false' >/dev/null || exit 1
+  orca automations edit "$automation_id" --enabled --json >/dev/null || exit 1
+  stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") || exit 1
+  printf '%s' "$stored" | jq -e 'select(.enabled == true)' || exit 1
+)
+```
+
+Confirm the final schedule and timezone still match the approved values. Stop and resolve
+any failure. The final readback establishes the stored enabled state.
 
 Record the merged source commit, comparison outcome and schedule/enabled readback in the
 private operational record; do not print prompt text. These flags were checked read-only
