@@ -403,3 +403,79 @@ bot's Codex session files). Check them again on a newer Orca.
     - In a fresh chat, which reads the soul again (`orca orchestration send --to
       "bot:<name>" --chat new --type question --subject "<title>" --body "<question>"`),
       he names the CEO's 1% and each standing approval in his soul.
+
+11. **Version the charter and scheduled prompts before applying them** (author, reviewer,
+    then operator). Keep `SOUL.md` and each schedule's prompt file in the approved source
+    repository for that bot; do not assume every bot's approved repository is dotfiles.
+    Propose changes there on a branch and PR, including the intended schedule, IANA timezone,
+    and enabled state. Review the charter and prompts as instructions on a security boundary.
+    Merge through that repository's review gate before the operator applies the merged files
+    on the bot host. A repository merge alone does not change a bot's files or automations.
+    Never put live prompt text, bot identifiers or runtime metadata in a generic setup example.
+
+    The examples below are synthetic templates, not commands to run during documentation
+    work. Replace placeholders only during an authorized operator application. Run Orca on
+    the bot host (or explicitly select its paired `--environment`); the source checkout must
+    contain the reviewed, merged revision. Copy the charter verbatim to the bot's `SOUL.md`
+    and compare it with `cmp -s` before starting a fresh chat (step 4).
+
+    ```sh
+    source_dir="<approved-source-checkout>/<bot-source-directory>"
+    bot_dir="$HOME/.orca/bots/<bot-folder>"
+    cp "$source_dir/SOUL.md" "$bot_dir/SOUL.md"
+    cmp -s "$source_dir/SOUL.md" "$bot_dir/SOUL.md" || exit 1
+
+    # Preserve all trailing newlines: plain $(cat file) would remove them.
+    prompt_file="$source_dir/prompts/<schedule>.md"
+    prompt=$(cat "$prompt_file" && printf '.') || exit 1
+    prompt=${prompt%.}
+    orca automations create --bot "<bot-name>" --name "Example weekly review" \
+      --trigger weekly --day 2 --time 10:15 --timezone America/Los_Angeles \
+      --prompt "$prompt" --disabled --json
+    unset prompt
+    ```
+
+    Record the returned automation id privately. Create paused, inspect the readback, then
+    enable only when authorized. For an existing automation use `orca automations edit
+    "<automation-id>"` with the reviewed `--prompt`, schedule and `--timezone` flags instead
+    of creating a duplicate. Load its prompt with the same sentinel technique above. Use
+    `--disabled` to pause it and `--enabled` to enable it; an edit preserves its id and history.
+    Always name an IANA timezone: omitting it uses the host clock, which may differ across
+    hosts. Here `--day 2` is Tuesday; weekly days run from Sunday `0` to Saturday `6`.
+
+    Read back only the fields needed, without printing the prompt:
+
+    ```sh
+    orca automations show "<automation-id>" --json |
+      jq -e '.ok == true and (.result.automation | type == "object")' >/dev/null
+    orca automations show "<automation-id>" --json |
+      jq '.result.automation | {id, rrule, timezone, enabled, nextRunAt}'
+    ```
+
+    Check the stored `rrule` against the requested day and time, `timezone` against the exact
+    IANA name, and `enabled` against the intended state. After enabling with `orca automations
+    edit "<automation-id>" --enabled --json`, repeat the readback. Do not infer enabled status
+    from the presence of a next-run time. `orca automations list --json` lists records under
+    `.result.automations`; a single `show` uses `.result.automation`.
+
+    Verify the stored prompt's UTF-8 bytes without echoing it. `jq -r` adds a newline;
+    `jq -j` does not. Keep the snapshot private and stop on a failed command, missing prompt,
+    or byte mismatch (including a trailing newline mismatch):
+
+    ```sh
+    # Use a private operator scratch directory, outside any repository.
+    umask 077
+    snapshot=$(mktemp) || exit 1
+    stored_prompt=$(mktemp) || exit 1
+    orca automations show "<automation-id>" --json >"$snapshot" || exit 1
+    jq -e '.ok == true and (.result.automation.prompt | type == "string")' \
+      "$snapshot" >/dev/null || exit 1
+    jq -j '.result.automation.prompt' "$snapshot" >"$stored_prompt" || exit 1
+    cmp -s "$prompt_file" "$stored_prompt" || exit 1
+    printf '%s\n' 'Stored prompt bytes match the reviewed source.'
+    ```
+
+    Record the merged source commit, comparison outcome and schedule/enabled readback in the
+    private operational record; do not print prompt text. These flags and JSON paths were
+    checked read-only against the installed Orca CLI on 2026-11-28; re-check `automations
+    create|edit|show|list --help` and the response shape before applying on another build.
