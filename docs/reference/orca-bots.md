@@ -428,8 +428,9 @@ read_reviewed_automation() (
   expected_bot_id=$2
   expected_name=$3
   response=$(orca automations show "$automation_id" --json) || exit 1
-  printf '%s' "$response" | jq -e --arg id "$automation_id" \
+  printf '%s' "$response" | jq -es --arg id "$automation_id" \
     --arg bot "$expected_bot_id" --arg name "$expected_name" '
+    if length != 1 then error("Expected one automation response") else .[0] end |
     if .ok == true and (.result.automation | type == "object")
       and ($id | length > 0) and .result.automation.id == $id
       and ($bot | length > 0) and .result.automation.bot.botId == $bot
@@ -487,14 +488,27 @@ identity stops the block before the edit.
   expected_name="<approved-automation-name>"
   stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") || exit 1
   printf '%s' "$stored" | jq -e '.enabled == false' >/dev/null || exit 1
-  orca automations edit "$automation_id" --enabled --json >/dev/null || exit 1
-  stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") || exit 1
-  printf '%s' "$stored" | jq -e 'select(.enabled == true)' || exit 1
+  if ! response=$(orca automations edit "$automation_id" --enabled --json 2>/dev/null) ||
+    ! printf '%s' "$response" | jq -es --arg id "$automation_id" '
+      length == 1 and (.[0] | .ok == true
+        and .result.automation.id == $id
+        and .result.automation.enabled == true)' >/dev/null 2>&1; then
+    printf '%s\n' 'Enable acknowledgement uncertain. Checking stored state.' >&2
+  fi
+  if stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") &&
+    printf '%s' "$stored" | jq -e 'select(.enabled == true)'; then
+    exit 0
+  fi
+  printf '%s\n' 'STOP: Intended automation could not be confirmed enabled. Do not repeat the edit.' >&2
+  exit 1
 )
 ```
 
-Confirm the final schedule and timezone still match the approved values. Stop and resolve
-any failure. The final readback establishes the stored enabled state.
+The enable acknowledgement must report success, the requested ID and `enabled: true`.
+Even if the edit fails or its acknowledgement is invalid, independently read back the
+intended automation. Only a matching ID, bot ID and name with stored `enabled: true`
+confirms enablement. If readback is inconclusive, stop for operator resolution without
+repeating the edit. Confirm the final schedule and timezone still match the approved values.
 
 Record the merged source commit, comparison outcome and schedule/enabled readback in the
 private operational record; do not print prompt text. These flags were checked read-only
