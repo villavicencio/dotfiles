@@ -297,8 +297,8 @@ schedule operations are separate.
 Run these blocks with Bash or zsh, without shell tracing (`set -x`), which would expose
 prompt arguments. Subshells discard captured responses and prompts on every exit. Each
 CLI response is captured only after a successful command, then validated before rendering
-selected fields; errors stop the block. A failed create or unreadable response may still
-have created a record: inspect it privately before retrying to avoid duplicates.
+selected fields; errors stop the block. Follow the recovery procedure below after any
+uncertain create or edit outcome.
 
 First prepare the source and define this reader in that shell. Select the full approved
 merged commit from the review/merge record, not the checkout's `HEAD`. Confirm that `origin`
@@ -327,7 +327,14 @@ prepare_reviewed_source() {
 }
 reviewed_blob() (
   [ -n "${reviewed_commit:-}" ] || exit 1
-  git -C "$source_repo" cat-file blob "$reviewed_commit:$source_dir/$1" || exit 1
+  source_path="$source_dir/$1"
+  mode=$(git -C "$source_repo" --literal-pathspecs ls-tree --full-tree \
+    --format='%(objectmode)' "$reviewed_commit" -- "$source_path") || exit 1
+  case "$mode" in
+    100644|100755) ;;
+    *) printf '%s\n' 'STOP: reviewed source must be a regular Git file.' >&2; exit 1 ;;
+  esac
+  git -C "$source_repo" cat-file blob "$reviewed_commit:$source_path" || exit 1
 )
 prepare_reviewed_source
 ```
@@ -358,7 +365,10 @@ prepare_reviewed_source
 )
 ```
 
-For an authorized schedule application (step 11 below), create paused:
+For an authorized schedule application (step 11 below), privately record the existing
+automation IDs from a successful, complete `orca automations list --json` on the same
+host before creating. Stop if the list is unavailable or unreadable. Coordinate with
+other operators so nobody creates or edits automations during the operation. Create paused:
 
 ```sh
 (
@@ -388,16 +398,34 @@ paused response with the same filter. An edit preserves its id and history. Alwa
 IANA timezone: omitting it uses the host clock, which may differ across hosts. Here
 `--day 2` is Tuesday; weekly days run from Sunday `0` to Saturday `6`.
 
+**Recover an uncertain create or edit.** Treat a command error, unreadable response or failed
+validation as an unknown outcome. For a create, privately obtain a fresh, complete list on
+the same host and compare it with the recorded IDs. Identify the new record using the ID
+delta and corroborating evidence for this attempt, including the bot and automation name.
+A matching name alone is insufficient. Retry creation only after establishing that the
+attempt has settled and created no record. If the list fails, the attempt may still be
+in flight, or the candidate cannot be uniquely attributed, record the outcome as unknown
+and stop for operator resolution. Leave all candidate records untouched and do not retry.
+For an edit, use only the original, known automation ID.
+
+For a positively identified record, privately `show` that ID and verify the returned ID
+and stored `enabled` field. If it is enabled, pause only that ID with
+`orca automations edit "<automation-id>" --disabled --json` and independently `show` it
+again. Require the same ID and `enabled: false`; if readback cannot establish that state,
+record it as unknown and stop for operator resolution. Once confirmed paused, continue
+with schedule and prompt verification for that ID. Keep raw responses private.
+
 Read back only the fields needed, without printing the prompt. Validate and render the
 same captured response, rather than validating one request and rendering another:
 
 ```sh
 (
   set -o pipefail
-  response=$(orca automations show "<automation-id>" --json) || exit 1
-  printf '%s' "$response" | jq -e '
+  automation_id="<automation-id>"
+  response=$(orca automations show "$automation_id" --json) || exit 1
+  printf '%s' "$response" | jq -e --arg id "$automation_id" '
     if .ok == true and (.result.automation | type == "object")
-      and (.result.automation.id | type == "string" and length > 0)
+      and ($id | length > 0) and .result.automation.id == $id
       and (.result.automation.rrule | type == "string")
       and (.result.automation.timezone | type == "string")
       and (.result.automation.enabled | type == "boolean")
