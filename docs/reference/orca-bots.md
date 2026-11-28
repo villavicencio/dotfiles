@@ -284,9 +284,9 @@ A repository merge alone does not change a bot's files or automations. Never put
 text, bot identifiers or runtime metadata in a generic setup example.
 
 The examples below are synthetic templates, not commands to run during documentation
-work. Replace placeholders only during an authorized operator application. Run Orca on
-the bot host (or explicitly select its paired `--environment`); the source checkout must
-contain the reviewed, merged revision. Stage the charter inside the target directory,
+work. Replace placeholders only during an authorized operator application. Run every block
+in a local shell on the bot host, with Orca targeting that same host; a paired remote CLI
+environment does not redirect shell filesystem operations. Stage the charter inside the target directory,
 compare it with the approved source, then atomically replace the bot's ordinary `SOUL.md`
 file and compare the applied copy before starting a fresh chat (step 4 below). Pause for
 operator resolution if the target is missing, a symlink (including a dangling one), or
@@ -300,9 +300,31 @@ CLI response is captured only after a successful command, then validated before 
 selected fields; errors stop the block. A failed create or unreadable response may still
 have created a record: inspect it privately before retrying to avoid duplicates.
 
+First define this reader in that shell. Select the full approved merged commit from the
+review/merge record, not the checkout's `HEAD`. Confirm that `origin` is the bot's approved
+source repository and select its designated protected source branch (not a feature branch).
+Each read fetches that branch, requires the exact commit to be on its history, and reads
+only Git object bytes from that commit; dirty or differently checked-out worktree files
+are never inputs. An ancestry check proves inclusion, not approval: the selected commit
+must also be the one approved by the repository's review gate. Stop if any check fails.
+
+```sh
+reviewed_blob() (
+  source_repo="<approved-source-checkout>"
+  source_dir="<bot-source-directory>" # Relative to the repository root.
+  approved_commit="<full-approved-merged-commit>"
+  source_branch="<designated-protected-source-branch>"
+  resolved=$(git -C "$source_repo" rev-parse --verify "$approved_commit^{commit}") || exit 1
+  [ "$resolved" = "$approved_commit" ] || exit 1
+  git -C "$source_repo" fetch --no-tags origin "refs/heads/$source_branch" || exit 1
+  git -C "$source_repo" merge-base --is-ancestor "$approved_commit" FETCH_HEAD || exit 1
+  git -C "$source_repo" cat-file blob "$approved_commit:$source_dir/$1" || exit 1
+)
+```
+
 ```sh
 (
-  source_dir="<approved-source-checkout>/<bot-source-directory>"
+  set -o pipefail
   bot_dir="$HOME/.orca/bots/<bot-folder>"
   target="$bot_dir/SOUL.md"
   if [ -L "$target" ] || [ ! -f "$target" ]; then
@@ -313,16 +335,16 @@ have created a record: inspect it privately before retrying to avoid duplicates.
   staged=$(mktemp "$bot_dir/.SOUL.md.XXXXXX") || exit 1
   trap 'rm -f "$staged"' EXIT
   trap 'exit 1' HUP INT TERM
-  cp "$source_dir/SOUL.md" "$staged" || exit 1
+  reviewed_blob SOUL.md > "$staged" || exit 1
   chmod 600 "$staged" || exit 1
-  cmp -s "$source_dir/SOUL.md" "$staged" || exit 1
+  reviewed_blob SOUL.md | cmp -s "$staged" - || exit 1
   # Re-check immediately before rename; other writers must still be stopped.
   if [ -L "$target" ] || [ ! -f "$target" ]; then
     printf '%s\n' 'STOP: SOUL.md changed type; operator resolution required.' >&2
     exit 1
   fi
   mv -f "$staged" "$target" || exit 1
-  cmp -s "$source_dir/SOUL.md" "$target" || exit 1
+  reviewed_blob SOUL.md | cmp -s "$target" - || exit 1
 )
 ```
 
@@ -331,10 +353,8 @@ For an authorized schedule application (step 11 below), create paused:
 ```sh
 (
   set -o pipefail
-  source_dir="<approved-source-checkout>/<bot-source-directory>"
-  # Preserve all trailing newlines: plain $(cat file) would remove them.
-  prompt_file="$source_dir/prompts/<schedule>.md"
-  prompt=$(cat "$prompt_file" && printf '.') || exit 1
+  # Preserve all trailing newlines: plain command substitution would remove them.
+  prompt=$(reviewed_blob "prompts/<schedule>.md" && printf '.') || exit 1
   prompt=${prompt%.}
   response=$(orca automations create --bot "<bot-name>" --name "Example weekly review" \
     --trigger weekly --day 2 --time 10:15 --timezone America/Los_Angeles \
@@ -383,13 +403,18 @@ under `.result.automations`; a single `show` uses `.result.automation`. Never pr
 unfiltered create or edit JSON.
 
 Verify the stored prompt's UTF-8 bytes without echoing it. `jq -r` adds a newline;
-`jq -j` does not. This checked pipeline streams directly to `cmp`, leaves no temporary
-files, and stops on CLI or JSON errors, a missing prompt, or any byte mismatch:
+`jq -j` does not. Stage the exact approved blob privately for the checked comparison;
+the trap removes it on exit. Stop on Git, CLI or JSON errors, a missing prompt, or any
+byte mismatch:
 
 ```sh
 (
   set -o pipefail
-  prompt_file="<approved-source-checkout>/<bot-source-directory>/prompts/<schedule>.md"
+  umask 077
+  prompt_file=$(mktemp) || exit 1
+  trap 'rm -f "$prompt_file"' EXIT
+  trap 'exit 1' HUP INT TERM
+  reviewed_blob "prompts/<schedule>.md" > "$prompt_file" || exit 1
   orca automations show "<automation-id>" --json |
     jq -j -e '
       if .ok == true and (.result.automation.prompt | type == "string")
