@@ -295,10 +295,11 @@ to this directory stopped throughout the application. Apply only the charter in 
 schedule operations are separate.
 
 Run these blocks with Bash or zsh, without shell tracing (`set -x`), which would expose
-prompt arguments. Subshells discard captured responses and prompts on every exit. Each
-CLI response is captured only after a successful command, then validated before rendering
-selected fields; errors stop the block. Follow the recovery procedure below after any
-uncertain create or edit outcome.
+prompt arguments. Subshells discard captured responses and prompts on every exit.
+The blocks validate CLI responses before rendering selected fields. Follow the recovery
+procedure below if a paused create or edit returns an error or an invalid response.
+An uncertain enable acknowledgement triggers an independent readback, which must verify
+the intended automation is enabled before application can continue.
 
 First prepare the source and define this reader in that shell. Select the full approved
 merged commit from the review/merge record, not the checkout's `HEAD`. Confirm that `origin`
