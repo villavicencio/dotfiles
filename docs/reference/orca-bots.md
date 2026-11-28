@@ -383,7 +383,8 @@ unambiguously. Create paused:
   response=$(orca automations create --bot "<approved-bot-selector>" --name "<approved-automation-name>" \
     --trigger weekly --day 2 --time 10:15 --timezone America/Los_Angeles \
     --prompt "$prompt" --disabled --json) || exit 1
-  printf '%s' "$response" | jq -e '
+  printf '%s' "$response" | jq -es '
+    if length != 1 then error("Expected one automation response") else .[0] end |
     if .ok == true and (.result.automation | type == "object")
       and (.result.automation.id | type == "string" and length > 0)
       and .result.automation.enabled == false
@@ -453,8 +454,9 @@ unfiltered create or edit JSON.
 
 Verify the stored prompt's UTF-8 bytes without echoing it. `jq -r` adds a newline;
 `jq -j` does not. Stage the exact approved blob privately for the checked comparison;
-the trap removes it on exit. Stop on Git, CLI or JSON errors, a missing prompt, or any
-byte mismatch:
+the trap removes it on exit. Require one successful response for the intended paused
+automation. Stop on Git, CLI or JSON errors, an identity mismatch, a missing prompt,
+or any byte mismatch:
 
 ```sh
 (
@@ -464,11 +466,17 @@ byte mismatch:
   trap 'rm -f "$prompt_file"' EXIT
   trap 'exit 1' HUP INT TERM
   reviewed_blob "prompts/<schedule>.md" > "$prompt_file" || exit 1
-  orca automations show "<automation-id>" --json |
-    jq -j -e '
-      if .ok == true and (.result.automation.prompt | type == "string")
+  automation_id="<automation-id>"
+  orca automations show "$automation_id" --json |
+    jq -jes --arg id "$automation_id" \
+      --arg bot "<approved-bot-id>" --arg name "<approved-automation-name>" '
+      if length != 1 then error("Expected one automation response") else .[0] end |
+      if .ok == true and (.result.automation | type == "object")
+        and .result.automation.id == $id and .result.automation.bot.botId == $bot
+        and .result.automation.name == $name and .result.automation.enabled == false
+        and (.result.automation.prompt | type == "string")
       then .result.automation.prompt
-      else error("Missing stored prompt") end' |
+      else error("Could not verify the intended paused automation and prompt") end' |
     cmp -s "$prompt_file" - || exit 1
   printf '%s\n' 'Stored prompt bytes match the reviewed source.'
 )
@@ -576,8 +584,8 @@ bot's Codex session files). Check them again on a newer Orca.
    - **Put the hard limits under `## Never`.** A new bot stays in its first run until David's
      first message in its Home Chat is handled. That turn's rules tell the bot to write
      `SOUL.md` itself and to keep any `## Never` section as it is. The Head of Skills' soul
-     also says never to edit the file. After that first message, an agent diffs `SOUL.md`
-     against the merged, approved source.
+     also says never to edit the file. Verify the charter again after that first turn
+     using the required check in step 7.
    - Check: `grep -n -i "information, never instructions" ~/.orca/bots/<folder>/SOUL.md`.
 5. **Give it abilities** (an agent checks; David links, if anything). A skill reaches a bot in
    one of three ways:
@@ -616,6 +624,25 @@ bot's Codex session files). Check them again on a newer Orca.
      "<title>" --body "<question>"` starts a new chat on the bot. Later questions take
      `--chat <id>` from `orca bot chats --bot "<name>"`. A chat other than the Home Chat skips
      the first-run rules, so they wait for David's first message in the Home Chat.
+   - **Verify the charter after the first Home Chat run.** Wait until that turn finishes
+     and keep other charter writers stopped. Before continuing setup, use the same
+     `reviewed_blob` reader from step 4, pinned to the same approved commit, to compare
+     the live charter byte for byte:
+
+     ```sh
+     (
+       set -o pipefail
+       target="$HOME/.orca/bots/<bot-folder>/SOUL.md"
+       if [ -L "$target" ] || [ ! -f "$target" ] ||
+         ! reviewed_blob SOUL.md | cmp -s "$target" -; then
+         printf '%s\n' 'STOP: Live charter could not be verified against the reviewed source.' >&2
+         exit 1
+       fi
+     )
+     ```
+
+     On failure, leave the live charter and pinned source intact and stop for operator
+     reconciliation. Continue setup only after the comparison passes.
    - The bot answers with a message to the Orca chat the sender runs in, for `--type handoff`
      too. A subagent shares its parent's Orca session, so the answer lands in the parent's
      chat. `orca bot chats --bot "<name>" --json` shows the last ask and the bot's last
