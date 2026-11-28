@@ -478,17 +478,30 @@ Only after the prompt byte comparison above succeeds **and** the schedule readba
 matches the approved day, time and timezone with `enabled: false`, enable the automation
 if its approved intended state is enabled and the operator is authorized. Otherwise leave
 it paused. Any CLI error, invalid response or mismatch in either check blocks enablement.
-Use the same approved identity for a fresh readback immediately before enabling. Keep
-other automation writers stopped through the final readback. A mismatch or unverifiable
-identity stops the block before the edit.
+Use the same approved identity and record the exact stored `rrule` and `timezone` from
+the readback you verified against the approved schedule above. Use those values in the
+block below. Keep other automation writers stopped through the final readback.
 
 ```sh
 (
   automation_id="<automation-id>"
   expected_bot_id="<approved-bot-id>"
   expected_name="<approved-automation-name>"
-  stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") || exit 1
-  printf '%s' "$stored" | jq -e '.enabled == false' >/dev/null || exit 1
+  expected_rrule="<verified-rrule>"
+  expected_timezone="<verified-timezone>"
+  read_expected_schedule() {
+    local stored
+    stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") || return 1
+    printf '%s' "$stored" | jq -e --arg rrule "$expected_rrule" \
+      --arg timezone "$expected_timezone" --argjson enabled "$1" '
+      select(($rrule | length > 0) and .rrule == $rrule
+        and ($timezone | length > 0) and .timezone == $timezone
+        and .enabled == $enabled)'
+  }
+  if ! read_expected_schedule false >/dev/null; then
+    printf '%s\n' 'STOP: Could not verify the intended automation is paused with the approved schedule and timezone.' >&2
+    exit 1
+  fi
   if ! response=$(orca automations edit "$automation_id" --enabled --json 2>/dev/null) ||
     ! printf '%s' "$response" | jq -es --arg id "$automation_id" '
       length == 1 and (.[0] | .ok == true
@@ -496,20 +509,19 @@ identity stops the block before the edit.
         and .result.automation.enabled == true)' >/dev/null 2>&1; then
     printf '%s\n' 'Enable acknowledgement uncertain. Checking stored state.' >&2
   fi
-  if stored=$(read_reviewed_automation "$automation_id" "$expected_bot_id" "$expected_name") &&
-    printf '%s' "$stored" | jq -e 'select(.enabled == true)'; then
+  if read_expected_schedule true; then
     exit 0
   fi
-  printf '%s\n' 'STOP: Intended automation could not be confirmed enabled. Do not repeat the edit.' >&2
+  printf '%s\n' 'STOP: Could not verify the intended automation is enabled with the approved schedule and timezone. Do not repeat the edit.' >&2
   exit 1
 )
 ```
 
 The enable acknowledgement must report success, the requested ID and `enabled: true`.
 Even if the edit fails or its acknowledgement is invalid, independently read back the
-intended automation. Only a matching ID, bot ID and name with stored `enabled: true`
-confirms enablement. If readback is inconclusive, stop for operator resolution without
-repeating the edit. Confirm the final schedule and timezone still match the approved values.
+intended automation. Success requires a matching ID, bot ID, name, schedule and timezone,
+with stored `enabled: true`. On a mismatch or inconclusive readback, stop for operator
+resolution without repeating the edit.
 
 Record the merged source commit, comparison outcome and schedule/enabled readback in the
 private operational record; do not print prompt text. These flags were checked read-only
