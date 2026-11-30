@@ -51,6 +51,9 @@ brew "util-linux"
 brew "wget"
 brew "curl"
 
+# --- Coding agents ---
+brew "opencode"             # terminal coding agent; Orca launches it as an agent (VIL-1338)
+
 # --- Secrets ---
 cask "1password-cli"        # op, a single binary (no app, no sudo). Agents read the Agents
                             # vault through bin/op-agent; setup in docs/agents/1password.md.
