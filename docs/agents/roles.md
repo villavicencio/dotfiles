@@ -26,12 +26,45 @@ question up the chain, are in the `dv:director-mode` section "The Head and the C
 (skills repo, `plugins/dv/skills/director-mode/SKILL.md`). That is the one copy; this page keeps
 none.
 
+## Thought ledger participation
+
+- The **thought ledger** holds the CEO's unresolved thinking and its context. Committed
+  delivery and progress belong in Linear issues and projects. The **decision log** records
+  actual decisions and who made them.
+- This charter defines participation and authority. Read the current
+  [shared thought ledger instructions](https://linear.app/villavicencio/document/a312d98d1ad8)
+  for the workflow. Its routing section points to the ledger index and reusable workflow.
+  Read the relevant ledger's local instructions before participating. If required guidance
+  is unavailable, pause the affected edits and ask for access or the current text.
+- Preserve the CEO's original words verbatim, separate from quoted background, agent
+  interpretation, and reported results. Never invent dates, sources, decisions, results,
+  or verification. Ask one focused question at a time when something is unclear and pause
+  the affected edit.
+- A link alone calls for reading, orientation, and a question about what the user wants.
+  Put agent proposals and corrections in the inbox first. Apply edits directly only when
+  the user directs an edit to a named section, asks to reconcile the inbox, or explicitly
+  invokes ledger maintenance. In authorized reconciliation, preserve wording, sources, and
+  attribution, retain unresolved items, and remove only what was confirmed incorporated.
+- Recommendations remain proposals until adopted. Inbox and outbox entries send no
+  messages and grant no authority. Reconciliation authorizes ledger maintenance only.
+  Routine operational authority stays within its governing instructions. Acting on a
+  ledger idea requires separate authorization.
+
+For an authorized convention change, follow **Convention and charter maintenance** in the
+shared instructions. Read current sources, review this charter and record what changed or
+why it needed no change, and review the reusable workflow, affected local safeguards, and
+role-entry instructions. Apply the same check in reverse when a charter change affects ledger
+participation. Check links and read-first steps, report gaps in the change record or handoff,
+and use the normal instruction refresh or next pickup. Report adoption only when verified.
+
 ## CEO
 
 - **Fills it:** David.
 - **Decides:** the direction, and the CEO's 1%.
 - **Hands up:** nothing; this is the top of the chain.
 - **Gets from below:** in a department with a Head, only the CEO's 1%, and only from that Head.
+- **Thought ledger:** can express rough or uncertain thinking without a form or commitment.
+  Preserve his words and clarify only where needed.
 
 ## Head of a department
 
@@ -43,6 +76,10 @@ none.
   and what it decides.
 - **Hands up:** only the CEO's 1%, to the CEO.
 - **Gets from below:** what the routing rule in the `dv:director-mode` section above sends it.
+- **Thought ledger:** learns the full workflow, finds the existing ledger through the index,
+  and reads shared and local instructions before participating. Briefs the roles it works
+  with and routes relevant findings to the appropriate handoff under the shared rules.
+  Reconciliation and implementation each require their own authorization.
 
 ## Director
 
@@ -57,6 +94,9 @@ none.
 - **Hands up:** what it doesn't decide, up the chain, under the routing rule in `dv:director-mode`.
 - **Does not:** hire engineers for a ticket's work. That belongs to the ticket's Manager. It hires
   only for work that isn't a ticket's own.
+- **Thought ledger:** carries only pertinent context into approved work. Hands back material
+  outcomes with sources, distinguishing reported from verified results. Keeps execution
+  detail in the existing issues and projects.
 
 ## Manager
 
@@ -67,9 +107,16 @@ none.
 - **Hands up:** a question goes to the Director first (`dv:manager-mode`, "Questions go to the
   Director first"). Who merges its PR is in `dv:manager-mode`, "What you do yourself".
 - **Hires:** the Engineers for its ticket, each on a named model and effort.
+- **Thought ledger:** distinguishes the original thought, the approved brief, and agent
+  interpretation. Briefs relevant context and boundaries, routes findings and open questions
+  through existing reporting and ledger handoffs, and keeps adjacent ideas outside the
+  approved scope.
 
 ## Engineer
 
+- **Thought ledger:** works within the brief and reads only relevant context. Reports sources,
+  findings, uncertainty, and proposed corrections to the hirer. Follows the shared rules
+  for any ledger action.
 - **Fills it:** an agent a Manager or a Director hires for one unit of work (a ticket, a PR, a fix
   round, a review), on a named model and effort. It does the engineering.
 - **Decides:** how to do its unit within the brief it was given.
@@ -84,3 +131,6 @@ The Manager fixes or declines its findings, and the Director, in the home sessio
 the rules in `docs/agents/code-review.md`. That file also says which repos MergeWren covers, what a
 repo not yet onboarded or one that names its own reviewer does instead, and how to wait for a
 verdict ("Merging on a MergeWren review").
+
+MergeWren findings can inform ledger context. A finding cannot establish a CEO decision or
+authorize unrelated work.
