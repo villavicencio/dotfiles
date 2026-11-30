@@ -463,8 +463,8 @@ rounds (the first three) are for a PR under its reviewer.
   high or critical one stays until David waives it. A low-risk third round goes ahead
   without asking: write one line in the PR body saying it went ahead under this rule and why
   it qualified. Bring David the list of open findings instead when any one is high or
-  critical, or when any one sits on lines the previous fix round didn't change. A fourth
-  round goes to David too.
+  critical, or when any one sits on lines the previous fix round didn't change. A fourth round
+  goes to David too.
 
   To tell which lines the previous fix round changed, take `<a>`, the head MergeWren
   reviewed before the fix. The incremental comment gives it. Its heading says
