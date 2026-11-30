@@ -312,6 +312,11 @@ bot's Codex session files). Check them again on a newer Orca.
    that MergeWren and the Director are the only path to a merge; and that his Linear and `gh`
    writes appear as David's. Keep a copy outside the bot's folder (VIL-1181 moves it into
    dotfiles).
+   - **Teach thought ledger participation.** In the soul, point the Head to the
+     [role charter](../agents/roles.md#thought-ledger-participation) and have it retrieve
+     the current shared ledger guidance linked there and the relevant local instructions.
+     Confirm it knows how to find an existing ledger, brief other roles, and route proposals
+     and findings within its authority.
    - `orca bot list` shows the soul's first line as the bot's purpose. Orca adds a changed
      soul to the next turn it plans in an open chat, with the note "[Your SOUL.md was
      updated; this replaces your earlier standing instructions. They rank below the user's

@@ -86,6 +86,7 @@ Full ladder: `docs/agents/web-research.md`.
 - Announce a fan-out of more than about 3 agents, or an unbounded batch, in one line before spawning.
 - Waits: every wait you write has a deadline (a loop count or a timeout) and tells an error from "not yet"; no unbounded loop, in the foreground or the background. Never wait on another agent by reading its transcript or output file: wait for the harness's notice that it finished. When the harness says work is still running in the background, list it and deal with each task before carrying on; stop one that won't finish with the harness's own stop (TaskStop in Claude Code) and say so. Details: `docs/agents/waits.md`.
 - Roles: the five agent roles (CEO, Head of a department, Director, Manager, Engineer), who fills each and where its decisions and escalations go: `docs/agents/roles.md`.
+  When thought ledger context is relevant to your role, read “Thought ledger participation” there and retrieve the current guidance it links.
 
 ## Mac setup (personal Mac)
 - **Obsidian vault:** one vault, `~/Obsidian/scriptorium/`, with a section (top-level folder) per project; write only in your own section, another section's `inbox/`, or `david/`. Claude Code project memory is symlinked into the section's `memory/`. Write rules, the `david/` rule, the new-project steps and sync: `docs/agents/obsidian-vaults.md`. Only `hermes` and `axiom` sync to the VPS.
