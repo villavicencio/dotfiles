@@ -129,6 +129,15 @@ Tested on hal with Orca 1.4.277 on 2026-11-25 (VIL-1177), against the Head of Sk
   after the prompt is answered."
 - **A dialog puts the question in front of David.** A scratch chat's AskUserQuestion showed
   in David's Orca UI. A session that means to ask a bot sends mail; it never opens a dialog.
+- **`--chat new` needs `--type` and a bot target.** Verified on hal on 2026-11-30:
+  `orca orchestration send --on david-home --to bot:<id> --chat new --subject "<title>"
+  --body-file <file>` with no `--type` is refused: `invalid_argument: --chat new starts a new
+  chat on a bot, yours included, so send it with --to bot:<name> and --type handoff or --type
+  question`. Send an information-only report (a retro highlight, a status) with `--type
+  handoff`, and a question with `--type question`.
+- **Put free text in `--body-file`, not a double-quoted `--body`.** The shell expands
+  backticks and `$(...)` inside double quotes. `orca orchestration reply --id <msg>
+  --body-file <path>` takes the file too.
 - **No CLI command closes a bot chat** (VIL-1156). Each `--chat new` question and each
   Linear mention opens one more. Reuse a chat with `--chat <id>` from
   `orca bot chats --bot "<name>"`.
