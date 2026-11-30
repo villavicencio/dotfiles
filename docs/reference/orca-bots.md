@@ -312,11 +312,6 @@ bot's Codex session files). Check them again on a newer Orca.
    that MergeWren and the Director are the only path to a merge; and that his Linear and `gh`
    writes appear as David's. Keep a copy outside the bot's folder (VIL-1181 moves it into
    dotfiles).
-   - **Teach thought ledger participation.** In the soul, point the Head to the
-     [role charter](../agents/roles.md#thought-ledger-participation) and have it retrieve
-     the current shared ledger guidance linked there and the relevant local instructions.
-     Confirm it knows how to find an existing ledger, brief other roles, and route proposals
-     and findings within its authority.
    - `orca bot list` shows the soul's first line as the bot's purpose. Orca adds a changed
      soul to the next turn it plans in an open chat, with the note "[Your SOUL.md was
      updated; this replaces your earlier standing instructions. They rank below the user's
@@ -417,3 +412,14 @@ bot's Codex session files). Check them again on a newer Orca.
     - In a fresh chat, which reads the soul again (`orca orchestration send --to
       "bot:<name>" --chat new --type question --subject "<title>" --body-file <file>`),
       he names the CEO's 1% and each standing approval in his soul.
+
+### Thought ledger guidance for new and updated Heads
+
+When writing or updating a Head's soul, point it to the
+[role charter](../agents/roles.md#thought-ledger-participation). Have the Head retrieve the
+current shared ledger guidance linked there and the relevant local instructions. Confirm in
+a fresh chat that it can find an existing ledger, brief other roles, and route proposals and
+findings within its authority.
+
+The current Head of Skills still needs this adoption check. To report adoption in a running
+chat, verify that chat separately.
