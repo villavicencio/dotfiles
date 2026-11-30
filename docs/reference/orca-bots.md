@@ -269,7 +269,7 @@ and nothing is set up until you reply.
 |---|---|
 | "Held for David" / the closing interview | **Needs you** |
 | Worktree session per ticket (`dv:manager-mode`) | Worker in its own worktree under the bot |
-| `open worktree VIL-N` | A comment `@Orca <handle> open worktree VIL-N` on the issue, or `orca orchestration send --to "bot:<name>" --chat new --type question --subject "Open a worktree for VIL-N" --body "open worktree VIL-N"`; the `bot:<handle>` label didn't fire from David's account (VIL-1177) |
+| `open worktree VIL-N` | A comment `@Orca <handle> open worktree VIL-N` on the issue, or `orca orchestration send --to "bot:<name>" --chat new --type question --subject "Open a worktree for VIL-N" --body-file <file>`; the `bot:<handle>` label didn't fire from David's account (VIL-1177) |
 | Director's session-start sweep | **Look around** (read-only Suggestions) |
 | Memory files plus `dv:handoff` | `MEMORY.md` with nightly upkeep |
 
