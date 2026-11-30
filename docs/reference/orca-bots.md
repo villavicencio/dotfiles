@@ -90,7 +90,7 @@ settings.
 Tested on hal with Orca 1.4.277 on 2026-11-25 (VIL-1177), against the Head of Skills.
 
 - **Use the Orca CLI.** Send the question with `orca orchestration send --to "bot:<name>"
-  --chat new --type question --subject "<title>" --body "<question>"`. It prints a
+  --chat new --type question --subject "<title>" --body-file <file>`. It prints a
   `messageId`. The bot opens a new chat, answers, and Orca sends the answer back as mail.
   Two plain questions (one in the VIL-1177 tests, one the Director's own check) were each
   answered 7 s after the send; a question to open a worktree took 19 s. The path is local
@@ -117,7 +117,7 @@ Tested on hal with Orca 1.4.277 on 2026-11-25 (VIL-1177), against the Head of Sk
   the issue was created or added 11 s later. No reply came in 10 minutes either time. Who
   can ask is David alone, so a label from anyone else wasn't tested.
 - The bot can message a Claude Code chat the same way, with `orca orchestration send --to
-  "orca_session_id:<id>" --type question --subject "<title>" --body "<question>"`, and
+  "orca_session_id:<id>" --type question --subject "<title>" --body-file <file>`, and
   read it with `orca agent read "orca_session_id:<id>"`. The Head's question to the
   Director's chat was answered in 25 s.
 
@@ -129,6 +129,15 @@ Tested on hal with Orca 1.4.277 on 2026-11-25 (VIL-1177), against the Head of Sk
   after the prompt is answered."
 - **A dialog puts the question in front of David.** A scratch chat's AskUserQuestion showed
   in David's Orca UI. A session that means to ask a bot sends mail; it never opens a dialog.
+- **`--chat new` needs `--type` and a bot target.** Verified on hal on 2026-11-30:
+  `orca orchestration send --on david-home --to bot:<id> --chat new --subject "<title>"
+  --body-file <file>` with no `--type` is refused: `invalid_argument: --chat new starts a new
+  chat on a bot, yours included, so send it with --to bot:<name> and --type handoff or --type
+  question`. Send an information-only report (a retro highlight, a status) with `--type
+  handoff`, and a question with `--type question`.
+- **Put free text in `--body-file`, not a double-quoted `--body`.** The shell expands
+  backticks and `$(...)` inside double quotes. `orca orchestration reply --id <msg>
+  --body-file <path>` takes the file too.
 - **No CLI command closes a bot chat** (VIL-1156). Each `--chat new` question and each
   Linear mention opens one more. Reuse a chat with `--chat <id>` from
   `orca bot chats --bot "<name>"`.
@@ -260,7 +269,7 @@ and nothing is set up until you reply.
 |---|---|
 | "Held for David" / the closing interview | **Needs you** |
 | Worktree session per ticket (`dv:manager-mode`) | Worker in its own worktree under the bot |
-| `open worktree VIL-N` | A comment `@Orca <handle> open worktree VIL-N` on the issue, or `orca orchestration send --to "bot:<name>" --chat new --type question --subject "Open a worktree for VIL-N" --body "open worktree VIL-N"`; the `bot:<handle>` label didn't fire from David's account (VIL-1177) |
+| `open worktree VIL-N` | A comment `@Orca <handle> open worktree VIL-N` on the issue, or `orca orchestration send --to "bot:<name>" --chat new --type question --subject "Open a worktree for VIL-N" --body-file <file>`; the `bot:<handle>` label didn't fire from David's account (VIL-1177) |
 | Director's session-start sweep | **Look around** (read-only Suggestions) |
 | Memory files plus `dv:handoff` | `MEMORY.md` with nightly upkeep |
 
@@ -349,7 +358,7 @@ bot's Codex session files). Check them again on a newer Orca.
 7. **Ask it from the CLI** (an agent). `orca bot connectors`, `bot tools` and `bot reply` run
    only from the bot's own chat, so put questions to the bot:
    - `orca orchestration send --to "bot:<name>" --chat new --type question --subject
-     "<title>" --body "<question>"` starts a new chat on the bot. Later questions take
+     "<title>" --body-file <file>` starts a new chat on the bot. Later questions take
      `--chat <id>` from `orca bot chats --bot "<name>"`. A chat other than the Home Chat skips
      the first-run rules, so they wait for David's first message in the Home Chat.
    - The bot answers with a message to the Orca chat the sender runs in, for `--type handoff`
@@ -386,7 +395,7 @@ bot's Codex session files). Check them again on a newer Orca.
    - **A reply waits behind an open dialog.** Mail to a session with an open dialog is
      queued until someone answers the dialog.
    - **The route that works:** `orca orchestration send --to "bot:<name>" --chat new --type
-     question --subject "<title>" --body "<question>"`. The Linear mention also works but
+     question --subject "<title>" --body-file <file>`. The Linear mention also works but
      wakes nobody, and the label didn't fire. Timings are in "Asking a bot from a Claude
      Code session", above.
    - The Head talks to David in his Home Chat.
@@ -401,5 +410,5 @@ bot's Codex session files). Check them again on a newer Orca.
       on the ticket, and checked again after David's first message in the Home Chat is
       handled (step 4: that run may rewrite it).
     - In a fresh chat, which reads the soul again (`orca orchestration send --to
-      "bot:<name>" --chat new --type question --subject "<title>" --body "<question>"`),
+      "bot:<name>" --chat new --type question --subject "<title>" --body-file <file>`),
       he names the CEO's 1% and each standing approval in his soul.
