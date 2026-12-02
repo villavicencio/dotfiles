@@ -1,38 +1,36 @@
 ---
-created_at: "2026-11-30T08:09:37-08:00"
+created_at: "2026-12-02T05:32:34-08:00"
 branch: "master"
-head: "676d08e"
-worktree: "/Users/dvillavicencio/Projects/Personal/dotfiles"
+head: "f7fe0ad"
+worktree: "/Users/david/Projects/Personal/dotfiles"
 ---
-# HANDOFF — 2026-11-30, morning (PT)
+# HANDOFF — 2026-12-02, early morning (PT)
 
-Home session in the main checkout, Director Mode on (Opus 5.5, high), across several Orca restarts from 2026-11-25 to 2026-11-30. It ran two tickets through worktree sessions end to end: VIL-1032 (third fix round rule) and VIL-1338 (opencode as an Orca agent), merged both, and removed both worktrees and branches. Master is clean at `676d08e`.
+The home session on hal (user `david`), now "Dotfiles Director (hal)". It picked up the MacBook Director's 2026-11-30 handoff, cleared that handoff's leftover worktree on the MacBook, and settled with David and the Head of Infrastructure how two machines run Directors. No code changed; master is clean at `f7fe0ad`.
 
 ## What We Built
-- **PR #306 → `22b1077`, VIL-1032 Done** (`claude-sonnet-5-5`): "Fix rounds" in `docs/agents/code-review.md` lets a low-risk third round go ahead without David; a fourth still goes to him. Round 3 was the Director's call, round 4 David's.
-- **`676d08e`**: whitespace-only reflow of that rule so VIL-1032's first Done means grep (`fourth (fix )?round`) passes (line 466). David chose the reflow over reopening; a comment on VIL-1032 records it.
-- **PR #315 → `c4ae442`, VIL-1338 Done** (`claude-sonnet-5-5`): `brew "opencode"` in `brew/Brewfile` behind an opt-in `HOMEBREW_DOTFILES_OPENCODE` gate (brew drops env vars without the `HOMEBREW_` prefix; the Brewfile comment says so), and unconditionally in `brew/Brewfile.server`. Installed on the personal Mac (2.4.3) and hal (2.3.2); `orca agent installed` lists `opencode`. The PR also corrected `claude/CLAUDE.md` + `codex/AGENTS.md`: `orca agent launch` reports `result.outcome.kind`. Merged without the macOS CI legs (no GitHub runner), on David's call; a PR comment records it.
-- **Tickets filed:** VIL-1338 (by this session), VIL-1341 (CI nvim bootstrap flake: 13/27 plugins at locked commit on run 46452120965 attempt 1, linux + windows), VIL-1342 (upgrade opencode on hal to match the Mac). The VIL-1338 session filed VIL-1339 (report_drift.sh should read the evaluated Brewfile; Backlog, blocked-by removed, related to VIL-1338) and VIL-1340 (macOS CI legs stall without a runner).
-- **Cleanup:** VIL-1032 and VIL-1338 worktrees removed with `cleanup_merged_branch` (detach, submodules) then `orca worktree rm --force`; branches gone locally and on origin. David accepted losing VIL-1338's `.orca/pr-tour/pr-315.prtour.json`. david's dotfiles clone on hal pulled to `c4ae442`.
+- **[VIL-1390](https://linear.app/villavicencio/issue/VIL-1390)** (Argus, milestone "Director Mode everywhere", Todo, not groomed): the dv:director-mode change for one Director per machine, one Dotfiles start authority, a recorded merge owner per PR, and "start on the machine where the change runs". Its Decisions hold David's four calls; its Agent notes hold the Head of Infrastructure's advice, which still needs grooming to confirm.
+- **MacBook worktree `.claude/worktrees/vil-721-hal-memory-sections` removed** through Desktop Commander (device `zs-MacBook-Pro.local`). It was detached at `a9af0f3`, the head of #268, which merged; all 4 files matched the squash `171a24f`. No process was in it, and it held no notes and only an ignored file identical to the main checkout's copy. Plain `git worktree remove` refused because of the dotbot submodule, so `--force` was used after the checks, as `docs/agents/code-review.md` documents for a non-Orca worktree.
+- **Memory** `one-director-per-machine.md` in this machine's Claude project memory holds the decisions below. The MacBook's sessions don't see it; VIL-1390 is the shared record.
 
 ## Decisions Made
-- opencode: install through the Brewfile and a PR; personal Mac and hal only, never the work Mac (David, 2026-11-30). No milestone. Orca already knows opencode (built-in agent entry), so installing the CLI was all it needed.
-- Director accepted the declines of MergeWren `c0adc99#1` (medium, drift reporter → VIL-1339) and `c0adc99#2` (low, server REQUIRED list) on #315.
-- On VIL-1032 Q2 (fourth round) the Director deferred to David because it had told him it would; David picked the fourth round.
+All by David on 2026-12-02, recorded on VIL-1390:
+- One Director per machine (MacBook, hal). Each owns its own worktrees, closeouts and cleanup. Ruled out: one hal Director reaching the Mac through Desktop Commander, because ListAgents, idle notices and the process scan only see the local machine.
+- The Director whose machine's session hands a PR over merges it (the Head of Infrastructure's advice).
+- Names: "Dotfiles Director (hal)", "Dotfiles Director (MacBook)", and "Dotfiles start authority" for the coordination role. They go in the chat title, the announcement and once in each highlight's heading. David renames the Orca chats in the app; the CLI can't rename a chat.
+- A ticket starts on the machine where its change has to run and be checked.
 
 ## What Didn't Work
-- `AskUserQuestion` dialogs were cut off three times by Orca restarts before David answered; the question had to be re-asked each time.
-- `orchestration worker-start` lacks `--surface chat|terminal` on this Orca, so `open worktree` uses the ordinary start (2b): David closes each finished worktree chat by hand.
+- My first answer recommended merging #310, #311 and #313 without their owners' handoff. I took it back after reading the old handoff's gotcha. Don't repeat it.
+- Desktop Commander's `start_process` waits only 3 s, and a redirect to `/tmp` on the Mac left a file there (since deleted). Keep remote commands short and write nothing outside the repo.
 
 ## What's Next
-1. **`.claude/worktrees/vil-721-hal-memory-sections`** (detached at `a9af0f3`, clean; PR #268 merged, VIL-721 Done; no session in it): needs David's yes to remove. Check `a9af0f3`'s changes are in #268's squash first. This session asked twice and got no answer.
-2. **Ready to pull:** VIL-1342 (one `brew upgrade opencode` on hal as `hal`), VIL-1341 (flake investigation), VIL-1339 (Backlog; its pull condition, #315 merging, is met), VIL-1340.
-3. Unblocked earlier this session and still open: VIL-934, VIL-1058 (VIL-1036 is now Done), VIL-895 and VIL-1033 (after VIL-1032).
-4. VIL-841 (MergeWren) needs a re-groom: its "2-fix-round budget" line contradicts the merged VIL-1032 rule.
+1. **[VIL-1342](https://linear.app/villavicencio/issue/VIL-1342)**, David's pick: upgrade opencode on hal to the Mac's version. It's a hal change, so it starts here with `open worktree VIL-1342`. The ownership check is not yet run.
+2. **[VIL-1390](https://linear.app/villavicencio/issue/VIL-1390)**: groom first (`dv:groom VIL-1390`). Before grooming, the Head wants every start path to check the same claim, a direct `open worktree` included. It's a skills-repo change, so check which machine's Director starts it under the new rule.
+3. PRs #310, #311 and #313 are each MergeWren-mergeable at their current head, with 0 findings and no open threads, but no live owner. Merge them only once David confirms whose they are. #312's head moved again (to `b34c609`, after `efedcea` at 13:00 UTC), so someone outside ListAgents is working on it.
 
 ## Gotchas & Watch-outs
-- **Open PRs #310–#313 on dotfiles are not this session's** (docs from other sessions). Don't merge them without their owners' handoff.
-- The project `CLAUDE.md` makes Manager Mode standing in every session, but the director-mode skill expects a line naming both modes (Director in the main checkout, Manager in worktrees). This session ran Director because David invoked it.
-- An Orca restart gives each session a new name and address: after one, re-announce the Director to live worktree sessions and expect fresh Director checks.
-- MergeWren findings outside the diff have no thread, so the unresolved-threads check passes while the verdict reads `not mergeable`. The decline must be accepted by the Director or David (`docs/agents/code-review.md`, merge rule).
+- This session is on **hal**: macOS 27, `Mac17,16`, user `david`. The 2026-11-30 handoff came from the MacBook (`/Users/dvillavicencio/...`). The tracked `HANDOFF.md` is shared through git by both machines' Directors, so check its `worktree:` line before trusting it.
+- The four worktrees under `~/orca/workspaces/dotfiles/` (#310–#313) have no handoff and no live session, and the VIL-1042 and VIL-1216 tickets are In Review in Argus. The sweep doesn't cover them because it only reads the Dotfiles project.
+- Announced to: none at session start (no live worktree sessions on hal).
 - No background shells or agents were running when this was written.
