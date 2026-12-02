@@ -304,7 +304,10 @@ to this directory stopped throughout the application. Apply only the charter in 
 schedule operations are separate.
 
 Run these blocks with Bash or zsh, without shell tracing (`set -x`), which would expose
-prompt arguments. Subshells discard captured responses and prompts on every exit.
+prompt arguments. Create and edit pass the prompt through `--prompt`, so someone who
+can inspect processes on the bot host may see it while the command runs. Apply prompts
+only on a host where process inspection is restricted to trusted operators.
+Subshells discard captured responses and prompts on every exit.
 The blocks validate CLI responses before rendering selected fields. Follow the recovery
 procedure below if a paused create or edit returns an error or an invalid response.
 An uncertain enable acknowledgement triggers an independent readback, which must verify
@@ -381,15 +384,39 @@ host before creating. Stop if the list is unavailable or unreadable. Coordinate 
 other operators so nobody creates or edits automations during the operation. Privately
 record the intended automation name and the intended bot's stable `id` from
 `orca bot list --json` on that host. Stop if you cannot identify the intended bot
-unambiguously. Create paused:
+unambiguously. Before creating, check the complete list for the exact pair of approved
+bot ID and automation name, including paused records. If exactly one matches, use its ID
+in the verified edit procedure below. If more than one matches or any record's identity
+cannot be established, stop for operator resolution. A schedule with the same name on a
+different bot does not match. Only create when there are zero matches.
+
+Use this check at the start of the paused-create block:
 
 ```sh
 (
   set -o pipefail
+  bot_id="<approved-bot-id>"
+  automation_name="<approved-automation-name>"
+  # Use the same selector verified against bot_id on this host.
+  bot_selector="<approved-bot-selector>"
+  list=$(orca automations list --json) || exit 1
+  if ! printf '%s' "$list" | jq -es --arg bot "$bot_id" --arg name "$automation_name" '
+    def nonempty: type == "string" and length > 0;
+    length == 1 and (.[0] | .ok == true
+      and (.result.automations | type == "array")
+      and ($bot | nonempty) and ($name | nonempty)
+      and all(.result.automations[];
+        (.id | nonempty) and (.name | nonempty)
+        and (.bot == null or (.bot.botId | nonempty)))
+      and (any(.result.automations[];
+        .bot.botId == $bot and .name == $name) | not))' >/dev/null; then
+    printf '%s\n' 'STOP: An automation already matches or the list could not be verified.' >&2
+    exit 1
+  fi
   # Preserve all trailing newlines: plain command substitution would remove them.
   prompt=$(reviewed_blob "prompts/<schedule>.md" && printf '.') || exit 1
   prompt=${prompt%.}
-  response=$(orca automations create --bot "<approved-bot-selector>" --name "<approved-automation-name>" \
+  response=$(orca automations create --bot "$bot_selector" --name "$automation_name" \
     --trigger weekly --day 2 --time 10:15 --timezone America/Los_Angeles \
     --prompt "$prompt" --disabled --json) || exit 1
   printf '%s' "$response" | jq -es '
@@ -454,7 +481,7 @@ read_reviewed_automation "<automation-id>" "<approved-bot-id>" "<approved-automa
 with the existing ID and the independently recorded approved bot ID and automation name.
 Require a successful identity check and stop on any error or mismatch. Keep other
 automation writers stopped through the edit and readback. In the paused-create block,
-replace only the `orca automations create` command inside the checked response assignment
+omit the create-only list check and replace `orca automations create` in the checked response assignment
 with `orca automations edit "<automation-id>"` for that verified ID, using the same prompt
 sentinel and reviewed schedule, `--timezone`, `--disabled` and `--json` flags. Require the
 same verified ID in the paused response. An edit preserves its ID and history. Read back
