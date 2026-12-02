@@ -404,13 +404,8 @@ unambiguously. Create paused:
 
 Record the returned automation id privately. Keep it paused through the schedule readback
 and prompt byte comparison below; any failed check stops application without enabling.
-For an existing automation replace the create command inside the checked
-`response=$(...) || exit 1` assignment with `orca automations edit
-"<automation-id>"` and the reviewed `--prompt`, schedule, `--timezone`, `--disabled` and
-`--json` flags. Load its prompt with the same sentinel technique above and validate the
-paused response with the same filter. An edit preserves its id and history. Always name an
-IANA timezone: omitting it uses the host clock, which may differ across hosts. Here
-`--day 2` is Tuesday; weekly days run from Sunday `0` to Saturday `6`.
+Always name an IANA timezone. Omitting it uses the host clock, which may differ across
+hosts. Here `--day 2` is Tuesday. Weekly days run from Sunday `0` to Saturday `6`.
 
 **Recover an uncertain create or edit.** Treat a command error, unreadable response or failed
 validation as an unknown outcome. For a create, privately obtain a fresh, complete list on
@@ -454,6 +449,16 @@ read_reviewed_automation() (
 )
 read_reviewed_automation "<automation-id>" "<approved-bot-id>" "<approved-automation-name>"
 ```
+
+**Edit an existing automation.** Before editing, call `read_reviewed_automation` above
+with the existing ID and the independently recorded approved bot ID and automation name.
+Require a successful identity check and stop on any error or mismatch. Keep other
+automation writers stopped through the edit and readback. In the paused-create block,
+replace only the `orca automations create` command inside the checked response assignment
+with `orca automations edit "<automation-id>"` for that verified ID, using the same prompt
+sentinel and reviewed schedule, `--timezone`, `--disabled` and `--json` flags. Require the
+same verified ID in the paused response. An edit preserves its ID and history. Read back
+the same ID again after the edit.
 
 Check the stored `rrule` against the requested day and time, `timezone` against the exact
 approved IANA name, and `enabled` is `false`. Stop on any mismatch; keep the automation
