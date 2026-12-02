@@ -407,7 +407,7 @@ Use this check at the start of the paused-create block:
       and ($bot | nonempty) and ($name | nonempty)
       and all(.result.automations[];
         (.id | nonempty) and (.name | nonempty)
-        and (.bot == null or (.bot.botId | nonempty)))
+        and (.bot.botId | nonempty))
       and (any(.result.automations[];
         .bot.botId == $bot and .name == $name) | not))' >/dev/null; then
     printf '%s\n' 'STOP: An automation already matches or the list could not be verified.' >&2
