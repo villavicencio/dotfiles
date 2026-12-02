@@ -110,6 +110,16 @@ brew "topgrade"             # unified system updater (topgrade/topgrade.toml)
 cask "vercel"                # CLI only (vercel, vc); Homebrew moved the vercel-cli formula here
 cask "1password-cli"         # op; agents use it through bin/op-agent (docs/agents/1password.md)
 
+# --- Coding agents (opt-in per machine) ---
+# opencode is a personal-Mac tool; the work Mac shares this file and must not get
+# it. The gate is a variable exported from the untracked ~/env.sh
+# (`export HOMEBREW_DOTFILES_OPENCODE=1`), so no hostname lands in a tracked
+# file. Unset means not installed, and the work Mac needs no change. The name
+# starts with HOMEBREW_ on purpose: brew drops other variables before it reads
+# this file, so DOTFILES_OPENCODE would always read as unset here. Run brew
+# bundle from a shell that has sourced ~/env.sh.
+brew "opencode" if ENV["HOMEBREW_DOTFILES_OPENCODE"] == "1"   # terminal coding agent; Orca launches it (VIL-1338)
+
 # --- Misc / oddballs (intentional installs) ---
 brew "grc"                  # generic text colorizer
 brew "lolcat"               # rainbow text
