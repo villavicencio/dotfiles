@@ -310,32 +310,23 @@ the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
 
 #### Revoking a `hal-as-hal` key
 
-Delete the key's one line from `hal`'s `~/.ssh/authorized_keys` and leave every other line as
-it is. hal's key is the line that ends in `hal-local-key hal-as-hal <date>`; the Mac's is the
-one that ends in `mac-main-key hal-as-hal <date>`. Run these in `david`'s own shell on hal, not
-in `hal`'s; sudo asks for David's password.
+In `david`'s own shell on hal, run `sudo -u hal -e ~hal/.ssh/authorized_keys` (David's
+password), delete every line that carries the key's marker, and save. For hal's key the marker
+is `hal-local-key hal-as-hal`; deleting every such line also removes the line of an older key
+the helper added before a replacement. For the Mac's key it is `mac-main-key hal-as-hal`.
+Leave every other line as it is. sudoedit (`sudo -e`) edits a copy and copies it back over the
+file only if you changed and saved it; quit without saving and the file stays as it was. That
+is the safety net, so there is no separate backup.
 
-1. Back up the file. `mktemp` makes a new file every time, so no earlier backup is reused:
+The proof: `ssh -o BatchMode=yes hal-as-hal true` fails with `Permission denied (publickey…)`.
+For hal's key, run it in `david`'s own shell on hal, before you delete `~/.ssh/hal-as-hal`
+(without the key file, ssh has no key to offer and can fail the same way). For the Mac's key, run
+it on the Mac. Any other failure proves nothing: "Connection refused", "Host key verification
+failed", "Could not resolve hostname hal-as-hal" or a timeout mean ssh never got as far as
+offering the key.
 
-   ```bash
-   b=$(sudo -u hal mktemp ~hal/.ssh/authorized_keys.bak-$(/bin/date +%Y%m%d-%H%M%S).XXXXXX) && sudo -u hal cp -p ~hal/.ssh/authorized_keys "$b" && echo "backup: $b"
-   ```
-
-2. Delete the line with `sudo -u hal -e ~hal/.ssh/authorized_keys` (sudoedit: your editor works
-   on a copy as `david`, and sudo writes it back as `hal`).
-3. Check that the key itself is gone. For hal's key:
-
-   ```bash
-   k=$(cut -d' ' -f2 ~/.ssh/hal-as-hal.pub) && [ -n "$k" ] && ak=$(sudo -u hal cat ~hal/.ssh/authorized_keys) && { printf '%s\n' "$ak" | grep -qF "$k" && echo "still there" || echo "revoked: the key is not in hal's authorized_keys"; }
-   ```
-
-   It looks for the key's base64 body (what its fingerprint is computed from), so it prints
-   `revoked: …` also when no lines are left, and `still there` while any line has the key. It
-   prints neither if the `.pub` can't be read or sudo fails. For the Mac's key, begin the
-   command with `k=<the second field of ~/.ssh/id_ed25519.pub on the Mac>` instead.
-
-Deleting the key files and the alias block is tidying up: without its line, the key opens
-nothing.
+After the proof, deleting the key files and the alias block is tidying up: without its line,
+the key opens nothing.
 
 ### One dotfiles clone on hal (VIL-700)
 
