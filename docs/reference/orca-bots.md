@@ -297,7 +297,7 @@ work. Replace placeholders only during an authorized operator application. Run e
 in a local shell on the bot host, with Orca targeting that same host; a paired remote CLI
 environment does not redirect shell filesystem operations. Stage the charter inside the target directory,
 compare it with the approved source, then atomically replace the bot's ordinary `SOUL.md`
-file and compare the applied copy before starting a fresh chat (step 4 below). Pause for
+file and compare the applied copy (step 4 below) before starting a fresh chat (step 7). Pause for
 operator resolution if the target is missing, a symlink (including a dangling one), or
 anything other than an ordinary file; never silently replace a symlink. Keep other writers
 to this directory stopped throughout the application. Apply only the charter in this block;
