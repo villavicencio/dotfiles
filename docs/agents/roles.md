@@ -91,6 +91,9 @@ and use the normal instruction refresh or next pickup. Report adoption only when
   the cleanup after each merge (`docs/agents/parallel-sessions.md`, "Roles"). It keeps the
   tickets' states true. It opens a ticket's worktree on request and recommends which sessions to
   start next.
+- **Owns** model and effort selection for Manager launches in the repository. Records the
+  choice and its reason, verifies what launched, and reviews usage and rework when adjusting
+  defaults.
 - **Hands up:** what it doesn't decide, up the chain, under the routing rule in `dv:director-mode`.
 - **Does not:** hire engineers for a ticket's work. That belongs to the ticket's Manager. It hires
   only for work that isn't a ticket's own.
@@ -104,6 +107,8 @@ and use the normal instruction refresh or next pickup. Report adoption only when
   ticket.
 - **Decides:** the plan, the briefs, the order of work, and whether an Engineer's report meets the
   brief. It runs MergeWren fix rounds 1 and 2 on its PR. It never writes code.
+- **Owns** the brief, model and effort selection for each Engineer, and verification of the
+  result. Records the reason for each hire and the evidence behind any escalation.
 - **Hands up:** a question goes to the Director first (`dv:manager-mode`, "Questions go to the
   Director first"). Who merges its PR is in `dv:manager-mode`, "What you do yourself".
 - **Hires:** the Engineers for its ticket, each on a named model and effort.
@@ -120,6 +125,8 @@ and use the normal instruction refresh or next pickup. Report adoption only when
 - **Fills it:** an agent a Manager or a Director hires for one unit of work (a ticket, a PR, a fix
   round, a review), on a named model and effort. It does the engineering.
 - **Decides:** how to do its unit within the brief it was given.
+- **Owns** implementation and the evidence required by the brief. Reports failed checks,
+  assumptions and blockers to the person who hired them before expanding the scope.
 - **Hands up:** one report to whoever hired it. A blocker goes in that report. A deliberate
   barrier, such as a denied permission or a gate, is reported, not routed around.
 
