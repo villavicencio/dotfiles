@@ -281,18 +281,19 @@ pull (from the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only
    the connection didn't come from 127.0.0.1 or ::1; "Could not resolve hostname hal-as-hal"
    means step 2 is missing.
 
-5. **Show that the pin refuses the key from anywhere else.** On hal, aim the same alias at
+5. **Show that the pin refuses the key from anywhere else.** On hal, offer only this key to
    hal's tailnet name (the HostName of the Mac's `Host hal` block) instead of 127.0.0.1:
 
    ```bash
-   ssh -o BatchMode=yes -o HostName=<hal's tailnet name> -o HostKeyAlias=127.0.0.1 hal-as-hal 'id -un'
+   ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o HostKeyAlias=127.0.0.1 -i ~/.ssh/hal-as-hal hal@<hal's tailnet name> true
    ```
 
-   It must fail with `Permission denied (publickey)`: the connection now comes from hal's
-   tailnet address, which the pin doesn't list. `HostKeyAlias` checks hal's host key against
-   the one step 3 accepted (the same sshd), so a host key error can't stand in for the
-   refusal; any other error proves nothing. If it prints `hal`, the pin isn't working: revoke
-   the key (below). The private key never leaves hal.
+   It must fail with `Permission denied (publickey…)`: the connection now comes from hal's
+   tailnet address, which the pin doesn't list. `-F /dev/null` leaves out `david`'s ssh config,
+   so no other key or proxy comes into it, and `-i` with `IdentitiesOnly` offers only this key.
+   `HostKeyAlias` checks hal's host key against the one step 3 accepted (the same sshd), so a
+   host key error can't stand in for the refusal; any other error proves nothing. If it logs
+   in, the pin isn't working: revoke the key (below). The private key never leaves hal.
 
 6. **Claude Code only:** add `Bash(ssh hal-as-hal:*)` to `david`'s `~/.claude/settings.json` on
    hal. Agents can't write that file; David adds the rule. A Codex session follows its own
