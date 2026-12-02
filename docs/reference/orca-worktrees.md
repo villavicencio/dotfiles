@@ -54,6 +54,11 @@ W=$(orca worktree show --worktree "name:<display name>" --json | jq -r .result.w
 - If you changed anything inside `$W/dotbot/`, push it or copy it out first. A clean
   `git -C "$W/dotbot" status` doesn't show commits, tags or stash entries that exist only in
   that clone.
+- Before removing a worktree, run the removal form of “The worktree process scan” in
+  `dv:director-mode` from another checkout. The scan can inspect the current user’s processes.
+  If another account might still be using the checkout and its processes cannot be verified,
+  keep the checkout. If `cleanup_merged_branch` can remove the worktree, run this scan before
+  invoking the helper.
 - The branch's commits aren't at risk. In Orca 1.4.257 (checked 2026-11-17) `orca worktree rm`
   keeps the local branch by default, `--force` included. `--delete-branch` attempts a safe
   delete: it deletes the branch only when Orca can prove it's already merged, and keeps it
