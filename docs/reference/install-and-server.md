@@ -313,22 +313,19 @@ the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
 #### Revoking a `hal-as-hal` key
 
 In `david`'s own shell on hal, run `sudo -u hal -e ~hal/.ssh/authorized_keys` (David's
-password), delete every line that carries the key's marker, and save. For hal's key the marker
-is `hal-local-key hal-as-hal`; deleting every such line also removes the line of an older key
-the helper added before a replacement. For the Mac's key it is `mac-main-key hal-as-hal`.
-Leave every other line as it is. sudoedit (`sudo -e`) edits a copy and copies it back over the
-file only if you changed and saved it; quit without saving and the file stays as it was. That
-is the safety net, so there is no separate backup.
+password), delete every line that carries the key's marker, `hal-local-key hal-as-hal`, and
+save. Deleting every such line also removes the line of an older key the helper added before a
+replacement. Leave every other line as it is. sudoedit (`sudo -e`) edits a copy and copies it
+back over the file only if you changed and saved it; quit without saving and the file stays as
+it was. That is the safety net, so there is no separate backup.
 
 The proof offers only this key:
 `ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/hal-as-hal hal@127.0.0.1 true`
-fails with `Permission denied (publickey…)`. For hal's key, run it in `david`'s own shell on
-hal, before you delete `~/.ssh/hal-as-hal` (without the key file, ssh has no key to offer and
-can fail the same way). For the Mac's key, run it on the Mac with `-i ~/.ssh/id_ed25519` and
-hal's tailnet name in place of 127.0.0.1. Any other failure proves nothing: "Connection
-refused", "Host key verification failed", "Could not resolve hostname" or a timeout mean ssh
-never got as far as offering the key. If it logs in, some line still holds this exact key: find
-it by the key's base64 body (the second field of its `.pub`) and delete it.
+fails with `Permission denied (publickey…)`. Run it in `david`'s own shell on hal, before you
+delete `~/.ssh/hal-as-hal` (without the key file, ssh has no key to offer and can fail the same
+way). Any other failure proves nothing: "Connection refused", "Host key verification failed" or
+a timeout mean ssh never got as far as offering the key. If it logs in, some line still holds
+this exact key: find it by the key's base64 body (the second field of its `.pub`) and delete it.
 
 After the proof, deleting the key files and the alias block is tidying up: without its line,
 the key opens nothing.
