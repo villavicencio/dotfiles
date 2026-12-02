@@ -113,7 +113,7 @@ _hal_side() {
     return 3
   fi
 
-  local fp before after bak line
+  local fp before after bak line restore
   # The hal-orca line is always there, so ssh-keygen finds at least one key in the file.
   fp=$(printf '%s %s\n' "$t" "$k" | ssh-keygen -lf - | awk '{print $2}') && [ -n "$fp" ] ||
     { echo "ssh-keygen can't read the new key; nothing changed" >&2; return 1; }
@@ -144,11 +144,15 @@ _hal_side() {
     fi
     return 1
   fi
+  # How to put the backup back. In hal-local mode David reads this as `david`, who can't touch
+  # hal's files, so it goes through sudo, with the paths quoted.
+  restore="cp -p $bak $f"
+  [ "$m" != local ] || restore="sudo -u hal cp -p '$bak' '$f'"
   line="$want $t $k $tag $(/bin/date +%F)"
   # $(tail -c 1) is empty when the file ends in a newline (or is empty).
-  if [ -n "$(tail -c 1 "$f")" ]; then printf '\n' >> "$f" || { echo "write failed; restore with: cp -p $bak $f" >&2; return 4; }; fi
+  if [ -n "$(tail -c 1 "$f")" ]; then printf '\n' >> "$f" || { echo "write failed; restore with: $restore" >&2; return 4; }; fi
   if ! { printf '%s\n' "$line" >> "$f" && /bin/chmod 600 "$f"; }; then
-    echo "write failed; restore with: cp -p $bak $f" >&2; return 4
+    echo "write failed; restore with: $restore" >&2; return 4
   fi
 
   local bad=''
@@ -163,7 +167,7 @@ _hal_side() {
     bad="the new key isn't among the keys ssh-keygen reads"
   fi
   if [ -n "$bad" ]; then
-    echo "appended, but $bad. Restore with: cp -p $bak $f" >&2
+    echo "appended, but $bad. Restore with: $restore" >&2
     return 4
   fi
   echo "added; options written: $(tail -n 1 "$f" | awk -v tk="$t $k" '{ print substr($0, 1, index($0, tk) - 2) }')"

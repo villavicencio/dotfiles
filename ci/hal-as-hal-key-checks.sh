@@ -269,8 +269,10 @@ run hal_side '127.0.0.1,::1' ssh-ed25519 "$BODY" other
 check "L12d unknown mode (hal side)" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "unknown mode" "$OUT"'
 
 # L13. ssh-keygen fails re-reading the file after the append, through sudo: exit 4, backup named
+# The restore hint goes through sudo as hal, with both paths quoted.
 reset_local; rm -f "$FAKE_KG_COUNT"; h=$(shasum < "$AK"); FAKE_SSHKEYGEN_FAIL=1 FAKE_SSHKEYGEN_OK_CALLS=2 runl
-check "L13 hal-local check after the append fails" '[ $RC = 4 ] && grep -q "Restore with: cp -p" "$OUT" && [ "$(shasum < "$AK".bak-*)" = "$h" ] && ! grep -qx "Host hal-as-hal" "$OUT"'
+L13HINT="Restore with: sudo -u hal cp -p '$(ls "$AK".bak-* 2>/dev/null | head -n 1)' '$AK'"
+check "L13 hal-local check after the append fails" '[ $RC = 4 ] && grep -qF "$L13HINT" "$OUT" && [ "$(shasum < "$AK".bak-*)" = "$h" ] && ! grep -qx "Host hal-as-hal" "$OUT"'
 
 # L14. david has no ~/.ssh yet: made with mode 700, then the clean add
 reset_local; rm -rf "$DHOME/.ssh"; runl

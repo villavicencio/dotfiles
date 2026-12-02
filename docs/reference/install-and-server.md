@@ -215,8 +215,9 @@ That is David's choice (2026-12-02): a full shell, not a forced command or a sud
 Mac's `hal-as-hal` is separate and doesn't change.
 
 Do the steps in order, on hal as `david`; nothing here exists until you do it. Before step 1,
-bring `david`'s dotfiles clone on hal to a `master` with this script's `hal-local` mode (from
-the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
+bring `david`'s dotfiles clone on hal to a `master` with this script's `hal-local` mode: first
+check that `git -C ~/Projects/Personal/dotfiles branch --show-current` prints `master`, then
+pull (from the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
 
 1. **Create the key and add it to `hal`'s `~/.ssh/authorized_keys`.** David runs this by hand,
    on hal as `david`, in a terminal with a tty (for example `ssh -t hal` from the Mac); an
