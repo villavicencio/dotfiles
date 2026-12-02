@@ -232,7 +232,8 @@ the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
    passphrase). If both exist, it uses them when the public half matches the private one; it
    refuses one half alone, a pair that doesn't match, and a key with a passphrase. Then it
    appends the public half to `hal`'s `~/.ssh/authorized_keys` as `hal` (`sudo -H -u hal`), the
-   same way the Mac's step 1 does: it checks the pin is exactly `127.0.0.1,::1`, makes a new
+   same way the Mac's step 1 does: it checks the pin is exactly `127.0.0.1,::1`, refuses an
+   `authorized_keys` that is a symbolic link or that `hal` doesn't own, makes a new
    backup before appending, never rewrites or removes an existing line, and checks the file after
    writing. The comment is `hal-local-key hal-as-hal <date>`. It prints the block for step 2;
    it never writes `~/.ssh/config`.
@@ -314,19 +315,24 @@ it is. hal's key is the line that ends in `hal-local-key hal-as-hal <date>`; the
 one that ends in `mac-main-key hal-as-hal <date>`. Run these in `david`'s own shell on hal, not
 in `hal`'s; sudo asks for David's password.
 
-1. Back up the file under a new name each time:
-   `sudo -u hal cp -p ~hal/.ssh/authorized_keys ~hal/.ssh/authorized_keys.bak-$(/bin/date +%Y%m%d-%H%M%S)`
-2. Delete the line with `sudo -u hal -e ~hal/.ssh/authorized_keys` (sudoedit: your editor works
-   on a copy as `david`, and sudo writes it back as `hal`).
-3. Check by fingerprint that the key is gone. For hal's key:
+1. Back up the file. `mktemp` makes a new file every time, so no earlier backup is reused:
 
    ```bash
-   fp=$(ssh-keygen -lf ~/.ssh/hal-as-hal.pub | cut -d' ' -f2) && [ -n "$fp" ] && keys=$(sudo -u hal ssh-keygen -lf ~hal/.ssh/authorized_keys) && { printf '%s\n' "$keys" | grep -F "$fp" || echo "revoked: $fp is not in hal's authorized_keys"; }
+   b=$(sudo -u hal mktemp ~hal/.ssh/authorized_keys.bak-$(/bin/date +%Y%m%d-%H%M%S).XXXXXX) && sudo -u hal cp -p ~hal/.ssh/authorized_keys "$b" && echo "backup: $b"
    ```
 
-   It prints `revoked: …` once the line is gone, and the key's line while it is still there.
-   For the Mac's key, begin the command with `fp=<the fingerprint that ssh-keygen -lf
-   ~/.ssh/id_ed25519.pub prints on the Mac>` instead.
+2. Delete the line with `sudo -u hal -e ~hal/.ssh/authorized_keys` (sudoedit: your editor works
+   on a copy as `david`, and sudo writes it back as `hal`).
+3. Check that the key itself is gone. For hal's key:
+
+   ```bash
+   k=$(cut -d' ' -f2 ~/.ssh/hal-as-hal.pub) && [ -n "$k" ] && ak=$(sudo -u hal cat ~hal/.ssh/authorized_keys) && { printf '%s\n' "$ak" | grep -qF "$k" && echo "still there" || echo "revoked: the key is not in hal's authorized_keys"; }
+   ```
+
+   It looks for the key's base64 body (what its fingerprint is computed from), so it prints
+   `revoked: …` also when no lines are left, and `still there` while any line has the key. It
+   prints neither if the `.pub` can't be read or sudo fails. For the Mac's key, begin the
+   command with `k=<the second field of ~/.ssh/id_ed25519.pub on the Mac>` instead.
 
 Deleting the key files and the alias block is tidying up: without its line, the key opens
 nothing.

@@ -27,6 +27,8 @@
 # that needs a passphrase. After those checks it runs `sudo -v`, and creates nothing until
 # sudo accepts David's password. It appends as `hal` through `sudo -H -u hal`, with the steps below,
 # then prints the `Host hal-as-hal` block for david's ~/.ssh/config (it never writes that file).
+# On the hal side it also refuses an authorized_keys that is a symbolic link or that the
+# account it runs as doesn't own, before any backup or append.
 #
 # Both modes, on hal as `hal` (the pin check is each mode's own: the dotted quad, or exactly
 # 127.0.0.1,::1):
@@ -53,7 +55,8 @@
 #
 # Overrides, for ci/hal-as-hal-key-checks.sh only: HAL_AS_HAL_SSH, HAL_AS_HAL_TAILSCALE,
 # HAL_AS_HAL_PUBKEY, and HAL_AS_HAL_TEST_BACKUP_TIME (the backup name's timestamp); for
-# hal-local mode, HAL_AS_HAL_SUDO, HAL_AS_HAL_SCUTIL (stands in for scutil) and
+# hal-local mode, HAL_AS_HAL_SUDO, HAL_AS_HAL_SCUTIL (stands in for scutil),
+# HAL_AS_HAL_TEST_OWNER (stands in for authorized_keys' owner on the hal side) and
 # HAL_AS_HAL_TEST_USER (stands in for `id -un`).
 set -uo pipefail
 
@@ -80,10 +83,17 @@ _hal_side() {
   fi
   [ "$t" = ssh-ed25519 ] || { echo "not an ed25519 public key; nothing changed" >&2; return 1; }
   [[ $k =~ ^[A-Za-z0-9+/]+=*$ ]] || { echo "unexpected key data; nothing changed" >&2; return 1; }
+  # hal-local: refuse a symbolic link, which the append would follow to another file.
+  [ "$m" != local ] || [ ! -L "$f" ] || { echo "$f is a symbolic link; nothing changed" >&2; return 1; }
   [ -f "$f" ] || { echo "$f is missing; nothing changed" >&2; return 1; }
   # hal-local: write only a file the account this runs as owns. sudo -H sets HOME to hal's
-  # home; without it, sudoers may keep the caller's HOME.
-  [ "$m" != local ] || [ -O "$f" ] || { echo "$f isn't owned by $(id -un); nothing changed" >&2; return 1; }
+  # home; without it, sudoers may keep the caller's HOME. HAL_AS_HAL_TEST_OWNER stands in for
+  # the file's owner, for ci/hal-as-hal-key-checks.sh only; sudo doesn't pass it to hal.
+  if [ "$m" = local ]; then
+    local owner
+    owner=${HAL_AS_HAL_TEST_OWNER:-$(/usr/bin/stat -f %Su "$f")}
+    [ "$owner" = "$(id -un)" ] || { echo "$f is owned by ${owner:-an unknown account}, not $(id -un); nothing changed" >&2; return 1; }
+  fi
 
   # Lines that already carry this key, as their options (the text before "<type> <body>").
   # Runs of spaces and tabs count as one space, and the body must end at a space or the end

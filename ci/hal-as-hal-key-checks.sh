@@ -19,7 +19,7 @@
 # (FAKE_SUDO_DENY=1 refuses it), and runs `-H -u hal <command>` with HOME set to the same temp
 # "remote home" the fake ssh uses, so the hal side runs in macOS's /bin/bash 3.2. It honours
 # FAKE_SSHKEYGEN_FAIL like the fake ssh. It doesn't switch users, so L16 tests the ownership
-# guard with a file another account really owns: a link to root's /etc/hosts.
+# guard with HAL_AS_HAL_TEST_OWNER, which stands in for the file's owner on the hal side.
 # Cases are eval'd strings, so shellcheck sees their variables as unused.
 # shellcheck disable=SC2016,SC2034
 set -uo pipefail
@@ -278,14 +278,16 @@ check "L15 unknown argument" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && gre
 run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" bash "$HELPER" hal-local extra
 check "L15b extra argument" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "^usage:" "$OUT" && nosudo'
 
-# L16. hal's authorized_keys belongs to another account (here a link to root's /etc/hosts):
-# refused by the ownership guard before any backup or write
-if [ -O /etc/hosts ]; then
-  echo "== L16 skipped: this account owns /etc/hosts, so it can't stand in for another owner"
-else
-  reset_local; rm -f "$AK"; ln -s /etc/hosts "$AK"; runl
-  check "L16 hal-local refuses a file it doesn't own" '[ $RC = 1 ] && [ -L "$AK" ] && grep -q "authorized_keys isn.t owned by" "$OUT" && ! ls "$AK".bak-* >/dev/null 2>&1'
-fi
+# L16. hal's authorized_keys is owned by another account (the owner stands in through
+# HAL_AS_HAL_TEST_OWNER; no link): refused before any backup or write
+reset_local; h=$(shasum "$AK"); HAL_AS_HAL_TEST_OWNER=someone-else runl
+check "L16 hal-local refuses a file it doesn't own" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "authorized_keys is owned by someone-else, not $(id -un); nothing changed" "$OUT" && ! ls "$AK".bak-* >/dev/null 2>&1'
+
+# L17. hal's authorized_keys is a link to another file hal owns, with keys in it: refused before
+# any backup or write; the other file is left as it was
+reset_local; mv "$AK" "$T/remote/.ssh/other_keys"; ln -s other_keys "$AK"; ho=$(shasum < "$T/remote/.ssh/other_keys"); runl
+check "L17 hal-local refuses a symbolic link" '[ $RC = 1 ] && [ -L "$AK" ] && [ "$(shasum < "$T/remote/.ssh/other_keys")" = "$ho" ] && grep -q "authorized_keys is a symbolic link; nothing changed" "$OUT" && ! ls "$AK".bak-* >/dev/null 2>&1'
+rm -f "$AK" "$T/remote/.ssh/other_keys"
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
