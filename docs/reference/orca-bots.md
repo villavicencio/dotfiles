@@ -317,8 +317,8 @@ is the bot's approved source repository and select its designated protected sour
 commit, requires the exact commit to be on the fetched branch's history, and pins the reader
 to that commit. Run preparation once before staging begins; do not fetch or prepare again
 during the application, including after replacing `SOUL.md`. Each read uses only Git object
-bytes from the pinned commit; dirty or differently checked-out worktree files are never
-inputs. An ancestry check proves inclusion, not approval: the selected commit must also be
+bytes from the pinned commit with Git replacement objects disabled. Dirty or differently
+checked-out worktree files are never inputs. An ancestry check proves inclusion, not approval: the selected commit must also be
 the one approved by the repository's review gate. Stop if any check fails.
 
 ```sh
@@ -329,22 +329,22 @@ prepare_reviewed_source() {
   approved_commit="<full-approved-merged-commit>"
   source_branch="<designated-protected-source-branch>"
   git -C "$source_repo" fetch --no-tags origin "refs/heads/$source_branch" || return 1
-  fetched_tip=$(git -C "$source_repo" rev-parse --verify 'FETCH_HEAD^{commit}') || return 1
-  resolved=$(git -C "$source_repo" rev-parse --verify "$approved_commit^{commit}") || return 1
+  fetched_tip=$(git --no-replace-objects -C "$source_repo" rev-parse --verify 'FETCH_HEAD^{commit}') || return 1
+  resolved=$(git --no-replace-objects -C "$source_repo" rev-parse --verify "$approved_commit^{commit}") || return 1
   [ "$resolved" = "$approved_commit" ] || return 1
-  git -C "$source_repo" merge-base --is-ancestor "$resolved" "$fetched_tip" || return 1
+  git --no-replace-objects -C "$source_repo" merge-base --is-ancestor "$resolved" "$fetched_tip" || return 1
   reviewed_commit=$resolved
 }
 reviewed_blob() (
   [ -n "${reviewed_commit:-}" ] || exit 1
   source_path="$source_dir/$1"
-  mode=$(git -C "$source_repo" --literal-pathspecs ls-tree --full-tree \
+  mode=$(git --no-replace-objects -C "$source_repo" --literal-pathspecs ls-tree --full-tree \
     --format='%(objectmode)' "$reviewed_commit" -- "$source_path") || exit 1
   case "$mode" in
     100644|100755) ;;
     *) printf '%s\n' 'STOP: reviewed source must be a regular Git file.' >&2; exit 1 ;;
   esac
-  git -C "$source_repo" cat-file blob "$reviewed_commit:$source_path" || exit 1
+  git --no-replace-objects -C "$source_repo" cat-file blob "$reviewed_commit:$source_path" || exit 1
 )
 prepare_reviewed_source
 ```
