@@ -24,8 +24,9 @@
 # check failed) as `david` (`id -un`). It creates the key when both halves are
 # missing, and reuses them when both are there and the public half matches the private one
 # read with no passphrase; it refuses one half alone, a pair that doesn't match, and a key
-# that needs a passphrase. After those checks it runs `sudo -v`, and creates nothing until
-# sudo accepts David's password. It appends as `hal` through `sudo -H -u hal`, with the steps below,
+# that needs a passphrase. After those checks it runs `sudo -k`, so sudo drops any cached
+# credential, then `sudo -v`, so sudo asks for David's password (unless a sudo policy needs
+# none, NOPASSWD), and creates nothing until sudo accepts it. It appends as `hal` through `sudo -H -u hal`, with the steps below,
 # then prints the `Host hal-as-hal` block for david's ~/.ssh/config (it never writes that file).
 # On the hal side it also refuses an authorized_keys that is a symbolic link or that the
 # account it runs as doesn't own, before any backup or append.
@@ -242,6 +243,8 @@ _hal_local() {
   fi
 
   echo "sudo first: nothing is created until it accepts your password"
+  # -k drops a cached sudo credential, so -v asks for the password even right after another sudo.
+  "$sudo" -k || { echo "sudo -k failed; nothing changed" >&2; return 1; }
   "$sudo" -v || { echo "sudo didn't authenticate; nothing changed" >&2; return 1; }
   if [ "$state" = create ]; then
     if ! [ -d "$dir" ]; then

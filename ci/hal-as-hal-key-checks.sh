@@ -15,8 +15,9 @@
 # hal-local mode (VIL-1392, the L cases) runs through runl, which always sets HOME to a temp
 # "david home", HAL_AS_HAL_SUDO to a fake sudo, HAL_AS_HAL_SCUTIL to a fake scutil (prints
 # FAKE_HOST, default hal; FAKE_SCUTIL_FAIL=1 makes it fail) and the account check's stand-in, so
-# no case touches the real ~/.ssh or sudo. The fake sudo logs its arguments, answers `-v`
-# (FAKE_SUDO_DENY=1 refuses it), and runs `-H -u hal <command>` with HOME set to the same temp
+# no case touches the real ~/.ssh or sudo. The fake sudo logs its arguments; `-k` drops its
+# cached timestamp ($FAKE_SUDO_TS); `-v` passes on that timestamp, or else logs "prompted" and
+# asks (FAKE_SUDO_DENY=1 refuses); and it runs `-H -u hal <command>` with HOME set to the same temp
 # "remote home" the fake ssh uses, so the hal side runs in macOS's /bin/bash 3.2. It honours
 # FAKE_SSHKEYGEN_FAIL like the fake ssh. It doesn't switch users, so L16 tests the ownership
 # guard with HAL_AS_HAL_TEST_OWNER, which stands in for the file's owner on the hal side.
@@ -49,10 +50,13 @@ printf '%s\n' '#!/bin/sh' \
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$T/badcmp/cmp"
 printf '%s\n' '#!/bin/sh' 'echo "rm: simulated failure" >&2; exit 1' > "$T/badrm/rm"
 printf '%s\n' '#!/bin/sh' \
-  '# Fake sudo: log the call; -v answers the password check; -H -u hal runs as if logged in as hal.' \
+  '# Fake sudo: log the call; -k drops the timestamp; -v uses it or prompts; -H -u hal runs as hal would.' \
   'echo "$*" >> "$FAKE_SUDO_LOG"' \
+  'if [ "$*" = -k ]; then rm -f "$FAKE_SUDO_TS"; exit 0; fi' \
+  'if [ "$*" = -v ] && [ -e "$FAKE_SUDO_TS" ]; then exit 0; fi' \
+  'if [ "$*" = -v ]; then echo prompted >> "$FAKE_SUDO_LOG"; fi' \
   'if [ -n "${FAKE_SUDO_DENY:-}" ]; then echo "Sorry, try again." >&2; exit 1; fi' \
-  'if [ "$*" = -v ]; then exit 0; fi' \
+  'if [ "$*" = -v ]; then : > "$FAKE_SUDO_TS"; exit 0; fi' \
   '[ "$1" = -H ] && [ "$2" = -u ] && [ "$3" = hal ] || { echo "fake sudo: unexpected arguments $*" >&2; exit 1; }' \
   'shift 3' \
   'if [ -n "${FAKE_SSHKEYGEN_FAIL:-}" ]; then PATH="$FAKE_BADKEYGEN:$PATH"; export PATH; fi' \
@@ -62,7 +66,7 @@ printf '%s\n' '#!/bin/sh' \
   'if [ -n "${FAKE_SCUTIL_FAIL:-}" ]; then echo "scutil: simulated failure" >&2; exit 1; fi' \
   'echo "${FAKE_HOST-hal}"' > "$T/stub/scutil"
 chmod 755 "$T/stub/"* "$T/badkeygen/ssh-keygen" "$T/badcmp/cmp" "$T/badrm/rm"
-export FAKE_REMOTE_HOME="$T/remote" FAKE_BADKEYGEN="$T/badkeygen" FAKE_BADCMP="$T/badcmp" FAKE_BADRM="$T/badrm" FAKE_KG_COUNT="$T/kg.count" FAKE_SUDO_LOG="$T/sudo.log"
+export FAKE_REMOTE_HOME="$T/remote" FAKE_BADKEYGEN="$T/badkeygen" FAKE_BADCMP="$T/badcmp" FAKE_BADRM="$T/badrm" FAKE_KG_COUNT="$T/kg.count" FAKE_SUDO_LOG="$T/sudo.log" FAKE_SUDO_TS="$T/sudo.ts"
 export HAL_AS_HAL_SSH="$T/stub/ssh" HAL_AS_HAL_TAILSCALE="$T/stub/tailscale"
 
 ssh-keygen -q -t ed25519 -N '' -C fake-orca -f "$T/orca" || exit 1
@@ -188,7 +192,7 @@ check "18 leftover backup named" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] &&
 DHOME="$T/david"; LKEY="$DHOME/.ssh/hal-as-hal"
 LPIN='from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding'
 MAC_LINE="$PIN ssh-ed25519 $BODY mac-main-key hal-as-hal 2026-01-01"
-reset_local() { reset_ak; printf '%s\n' "$MAC_LINE" >> "$AK"; rm -rf "$DHOME"; mkdir -p "$DHOME/.ssh"; chmod 700 "$DHOME/.ssh"; : > "$FAKE_SUDO_LOG"; }
+reset_local() { reset_ak; printf '%s\n' "$MAC_LINE" >> "$AK"; rm -rf "$DHOME"; mkdir -p "$DHOME/.ssh"; chmod 700 "$DHOME/.ssh"; : > "$FAKE_SUDO_LOG"; rm -f "$FAKE_SUDO_TS"; }
 runl() { run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" HAL_AS_HAL_SCUTIL="$T/stub/scutil" HAL_AS_HAL_TEST_USER="${HAL_AS_HAL_TEST_USER-david}" bash "$HELPER" hal-local; }
 lbody() { awk '{print $2}' "$LKEY.pub" 2>/dev/null; }
 mkkey() { ssh-keygen -q -t ed25519 -N "${1:-}" -C fake-local -f "$LKEY"; }
@@ -199,7 +203,7 @@ block() { grep -qx "Host hal-as-hal" "$OUT" && grep -qx "    HostName 127.0.0.1"
 # L1. clean add: key made (600, no passphrase), line appended after the orca and Mac lines with
 # the localhost pin, sudo asked first, block printed
 reset_local; runl; LB=$(lbody)
-check "L1 hal-local clean add" '[ $RC = 0 ] && [ -n "$LB" ] && [ "$(lines)" = 3 ] && [ "$(head -n 1 "$AK")" = "$ORCA_LINE" ] && [ "$(sed -n 2p "$AK")" = "$MAC_LINE" ] && [ "$(tail -n 1 "$AK" | cut -d" " -f1-5)" = "$LPIN ssh-ed25519 $LB hal-local-key hal-as-hal" ] && [ "$(/usr/bin/stat -f %Lp "$LKEY")" = 600 ] && ssh-keygen -y -P "" -f "$LKEY" >/dev/null 2>&1 && [ "$(head -n 1 "$FAKE_SUDO_LOG")" = -v ] && grep -qxF -- "-H -u hal /bin/bash -s -- 127.0.0.1,::1 ssh-ed25519 $LB local" "$FAKE_SUDO_LOG" && ls "$AK".bak-* >/dev/null 2>&1 && block && ! grep -qF "$LB" "$OUT"'
+check "L1 hal-local clean add" '[ $RC = 0 ] && [ -n "$LB" ] && [ "$(lines)" = 3 ] && [ "$(head -n 1 "$AK")" = "$ORCA_LINE" ] && [ "$(sed -n 2p "$AK")" = "$MAC_LINE" ] && [ "$(tail -n 1 "$AK" | cut -d" " -f1-5)" = "$LPIN ssh-ed25519 $LB hal-local-key hal-as-hal" ] && [ "$(/usr/bin/stat -f %Lp "$LKEY")" = 600 ] && ssh-keygen -y -P "" -f "$LKEY" >/dev/null 2>&1 && [ "$(sed -n 1p "$FAKE_SUDO_LOG")" = -k ] && [ "$(sed -n 2p "$FAKE_SUDO_LOG")" = -v ] && grep -qxF -- "-H -u hal /bin/bash -s -- 127.0.0.1,::1 ssh-ed25519 $LB local" "$FAKE_SUDO_LOG" && ls "$AK".bak-* >/dev/null 2>&1 && block && ! grep -qF "$LB" "$OUT"'
 
 # L2. second run: key reused, nothing appended, block printed again
 h=$(shasum "$AK"); hk=$(cat "$LKEY" "$LKEY.pub" | shasum); : > "$FAKE_SUDO_LOG"; runl
@@ -288,6 +292,10 @@ check "L16 hal-local refuses a file it doesn't own" '[ $RC = 1 ] && [ "$(shasum 
 reset_local; mv "$AK" "$T/remote/.ssh/other_keys"; ln -s other_keys "$AK"; ho=$(shasum < "$T/remote/.ssh/other_keys"); runl
 check "L17 hal-local refuses a symbolic link" '[ $RC = 1 ] && [ -L "$AK" ] && [ "$(shasum < "$T/remote/.ssh/other_keys")" = "$ho" ] && grep -q "authorized_keys is a symbolic link; nothing changed" "$OUT" && ! ls "$AK".bak-* >/dev/null 2>&1'
 rm -f "$AK" "$T/remote/.ssh/other_keys"
+
+# L18. a cached sudo timestamp is dropped first: sudo -k, then sudo -v, which has to prompt
+reset_local; : > "$FAKE_SUDO_TS"; runl
+check "L18 hal-local drops a cached sudo timestamp" '[ $RC = 0 ] && [ "$(sed -n 1p "$FAKE_SUDO_LOG")" = -k ] && [ "$(sed -n 2p "$FAKE_SUDO_LOG")" = -v ] && [ "$(sed -n 3p "$FAKE_SUDO_LOG")" = prompted ] && [ "$(lines)" = 3 ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

@@ -227,9 +227,11 @@ the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
    ```
 
    It refuses unless the machine's LocalHostName is `hal` (`scutil --get LocalHostName`) and
-   the account is `david`. After those checks and the key checks below, it runs `sudo -v`, and it
-   creates nothing until sudo accepts the password. If neither half of `~/.ssh/hal-as-hal` exists, it creates the key (ed25519, no
-   passphrase). If both exist, it uses them when the public half matches the private one; it
+   the account is `david`. After those checks and the key checks below, it runs `sudo -k`, so
+   sudo drops any cached credential, then `sudo -v`, so sudo asks for the password every time;
+   it creates nothing until sudo accepts it. The one exception is a sudo policy that needs no
+   password (NOPASSWD). If neither half of `~/.ssh/hal-as-hal` exists, it creates the key
+   (ed25519, no passphrase). If both exist, it uses them when the public half matches the private one; it
    refuses one half alone, a pair that doesn't match, and a key with a passphrase. Then it
    appends the public half to `hal`'s `~/.ssh/authorized_keys` as `hal` (`sudo -H -u hal`), the
    same way the Mac's step 1 does: it checks the pin is exactly `127.0.0.1,::1`, refuses an
@@ -318,14 +320,15 @@ Leave every other line as it is. sudoedit (`sudo -e`) edits a copy and copies it
 file only if you changed and saved it; quit without saving and the file stays as it was. That
 is the safety net, so there is no separate backup.
 
-The proof: `ssh -o BatchMode=yes hal-as-hal true` fails with `Permission denied (publickey…)`.
-For hal's key, run it in `david`'s own shell on hal, before you delete `~/.ssh/hal-as-hal`
-(without the key file, ssh has no key to offer and can fail the same way). For the Mac's key, run
-it on the Mac. Any other failure proves nothing: "Connection refused", "Host key verification
-failed", "Could not resolve hostname hal-as-hal" or a timeout mean ssh never got as far as
-offering the key. If the check still logs in, another line carries the same key without the
-marker: find it by the key's base64 body, the second field of the key's `.pub`
-(`~/.ssh/hal-as-hal.pub` on hal, `~/.ssh/id_ed25519.pub` on the Mac), and delete that line too.
+The proof offers only this key:
+`ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/hal-as-hal hal@127.0.0.1 true`
+fails with `Permission denied (publickey…)`. For hal's key, run it in `david`'s own shell on
+hal, before you delete `~/.ssh/hal-as-hal` (without the key file, ssh has no key to offer and
+can fail the same way). For the Mac's key, run it on the Mac with `-i ~/.ssh/id_ed25519` and
+hal's tailnet name in place of 127.0.0.1. Any other failure proves nothing: "Connection
+refused", "Host key verification failed", "Could not resolve hostname" or a timeout mean ssh
+never got as far as offering the key. If it logs in, some line still holds this exact key: find
+it by the key's base64 body (the second field of its `.pub`) and delete it.
 
 After the proof, deleting the key files and the alias block is tidying up: without its line,
 the key opens nothing.
