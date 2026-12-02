@@ -206,11 +206,11 @@ address, and that `~/.ssh/id_ed25519.pub` exists.
 #### Setup on hal
 
 A Claude or Codex session on hal runs as `david` (VIL-1392). Its `hal-as-hal` uses a key of
-its own, `david`'s `~/.ssh/hal-as-hal` on hal, which `hal` accepts only from hal itself: the
-key's line in `hal`'s `authorized_keys` starts with
-`from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding`. The key has no passphrase, so a
-session can use it with no one there to type one; the pin makes a copy of it useless anywhere
-else. Once it's in, anything running as `david` on hal can act as `hal` without a password.
+its own, `david`'s `~/.ssh/hal-as-hal` on hal. The key's line in `hal`'s `authorized_keys`
+starts with `from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding`. The key has no
+passphrase, so a session can use it with no one there to type one. The pin limits direct
+connections with the key to ones that come from hal itself (127.0.0.1 or ::1); it checks where
+a connection comes from, not where the key is. Once it's in, anything running as `david` on hal can act as `hal` without a password.
 That is David's choice (2026-12-02): a full shell, not a forced command or a sudoers line. The
 Mac's `hal-as-hal` is separate and doesn't change.
 
@@ -311,12 +311,25 @@ the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
 
 Delete the key's one line from `hal`'s `~/.ssh/authorized_keys` and leave every other line as
 it is. hal's key is the line that ends in `hal-local-key hal-as-hal <date>`; the Mac's is the
-one that ends in `mac-main-key hal-as-hal <date>`. On hal, `sudo -u hal -i` (David's password),
-copy the file aside (`cp -p ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak-revoke`), then
-delete the line in an editor. `ssh-keygen -lf ~/.ssh/authorized_keys` then lists the other keys
-and not that one, and `ssh -o BatchMode=yes hal-as-hal 'id -un'` fails where that key was the
-one in use. Deleting the key files and the alias block is tidying up: without its line, the key
-opens nothing.
+one that ends in `mac-main-key hal-as-hal <date>`. Run these in `david`'s own shell on hal, not
+in `hal`'s; sudo asks for David's password.
+
+1. Back up the file under a new name each time:
+   `sudo -u hal cp -p ~hal/.ssh/authorized_keys ~hal/.ssh/authorized_keys.bak-$(/bin/date +%Y%m%d-%H%M%S)`
+2. Delete the line with `sudo -u hal -e ~hal/.ssh/authorized_keys` (sudoedit: your editor works
+   on a copy as `david`, and sudo writes it back as `hal`).
+3. Check by fingerprint that the key is gone. For hal's key:
+
+   ```bash
+   fp=$(ssh-keygen -lf ~/.ssh/hal-as-hal.pub | cut -d' ' -f2) && [ -n "$fp" ] && keys=$(sudo -u hal ssh-keygen -lf ~hal/.ssh/authorized_keys) && { printf '%s\n' "$keys" | grep -F "$fp" || echo "revoked: $fp is not in hal's authorized_keys"; }
+   ```
+
+   It prints `revoked: …` once the line is gone, and the key's line while it is still there.
+   For the Mac's key, begin the command with `fp=<the fingerprint that ssh-keygen -lf
+   ~/.ssh/id_ed25519.pub prints on the Mac>` instead.
+
+Deleting the key files and the alias block is tidying up: without its line, the key opens
+nothing.
 
 ### One dotfiles clone on hal (VIL-700)
 

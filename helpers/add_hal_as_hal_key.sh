@@ -17,10 +17,11 @@
 # `tailscale ip -4`. Never the private key. Both ends check that they are an ed25519 key and a
 # dotted-quad IPv4 address (digit groups only; the octets' range isn't checked).
 #
-# hal-local mode gives `david` on hal its own key, ~/.ssh/hal-as-hal (ed25519, no passphrase:
-# sessions use it with no one there to type one, and the pin makes a copy useless anywhere
-# else), pinned to from="127.0.0.1,::1". It refuses unless it runs on hal (`scutil --get
-# LocalHostName` prints hal) as `david` (`id -un`). It creates the key when both halves are
+# hal-local mode gives `david` on hal its own key, ~/.ssh/hal-as-hal (ed25519, no passphrase,
+# so sessions can use it with no one there to type one), pinned to from="127.0.0.1,::1": the
+# pin limits direct connections with it to ones that come from hal itself. It refuses unless
+# it runs on hal (`scutil --get LocalHostName` prints hal; if scutil fails, it says the host
+# check failed) as `david` (`id -un`). It creates the key when both halves are
 # missing, and reuses them when both are there and the public half matches the private one
 # read with no passphrase; it refuses one half alone, a pair that doesn't match, and a key
 # that needs a passphrase. After those checks it runs `sudo -v`, and creates nothing until
@@ -52,7 +53,7 @@
 #
 # Overrides, for ci/hal-as-hal-key-checks.sh only: HAL_AS_HAL_SSH, HAL_AS_HAL_TAILSCALE,
 # HAL_AS_HAL_PUBKEY, and HAL_AS_HAL_TEST_BACKUP_TIME (the backup name's timestamp); for
-# hal-local mode, HAL_AS_HAL_SUDO, HAL_AS_HAL_TEST_HOST (stands in for LocalHostName) and
+# hal-local mode, HAL_AS_HAL_SUDO, HAL_AS_HAL_SCUTIL (stands in for scutil) and
 # HAL_AS_HAL_TEST_USER (stands in for `id -un`).
 set -uo pipefail
 
@@ -183,9 +184,14 @@ _hal_local() {
   # System tools only, whatever the login shell put first on PATH; sudo passes this PATH on.
   PATH=/usr/bin:/bin:/usr/sbin:/sbin
   export PATH
-  local sudo=${HAL_AS_HAL_SUDO:-sudo} me host dir key pub state derived dt dk t k rc
+  local sudo=${HAL_AS_HAL_SUDO:-sudo} scutil=${HAL_AS_HAL_SCUTIL:-scutil}
+  local me host dir key pub state derived dt dk t k rc
   me=${HAL_AS_HAL_TEST_USER:-$(id -un)}
-  host=${HAL_AS_HAL_TEST_HOST:-$(scutil --get LocalHostName 2>/dev/null)}
+  # A failed host check is reported as that, not as a wrong host name; either way it refuses.
+  host=$("$scutil" --get LocalHostName) || {
+    echo "the host check failed ($scutil --get LocalHostName exited $?); nothing changed" >&2
+    return 1
+  }
   if [ "$me" != david ] || [ "$host" != hal ]; then
     echo "hal-local runs only on hal as david; this is ${host:-a machine with no LocalHostName} as $me. Nothing changed." >&2
     return 1

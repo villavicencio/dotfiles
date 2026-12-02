@@ -13,11 +13,13 @@
 # FAKE_CMP_FAIL=1 does the same with a cmp that always fails, and FAKE_RM_FAIL=1 with an rm
 # that always fails.
 # hal-local mode (VIL-1392, the L cases) runs through runl, which always sets HOME to a temp
-# "david home", HAL_AS_HAL_SUDO to a fake sudo and the host and account checks' stand-ins, so
+# "david home", HAL_AS_HAL_SUDO to a fake sudo, HAL_AS_HAL_SCUTIL to a fake scutil (prints
+# FAKE_HOST, default hal; FAKE_SCUTIL_FAIL=1 makes it fail) and the account check's stand-in, so
 # no case touches the real ~/.ssh or sudo. The fake sudo logs its arguments, answers `-v`
 # (FAKE_SUDO_DENY=1 refuses it), and runs `-H -u hal <command>` with HOME set to the same temp
 # "remote home" the fake ssh uses, so the hal side runs in macOS's /bin/bash 3.2. It honours
-# FAKE_SSHKEYGEN_FAIL like the fake ssh.
+# FAKE_SSHKEYGEN_FAIL like the fake ssh. It doesn't switch users, so L16 tests the ownership
+# guard with a file another account really owns: a link to root's /etc/hosts.
 # Cases are eval'd strings, so shellcheck sees their variables as unused.
 # shellcheck disable=SC2016,SC2034
 set -uo pipefail
@@ -55,6 +57,10 @@ printf '%s\n' '#!/bin/sh' \
   'shift 3' \
   'if [ -n "${FAKE_SSHKEYGEN_FAIL:-}" ]; then PATH="$FAKE_BADKEYGEN:$PATH"; export PATH; fi' \
   'HOME=$FAKE_REMOTE_HOME exec "$@"' > "$T/stub/sudo"
+printf '%s\n' '#!/bin/sh' \
+  '[ "$*" = "--get LocalHostName" ] || { echo "fake scutil: unexpected arguments $*" >&2; exit 2; }' \
+  'if [ -n "${FAKE_SCUTIL_FAIL:-}" ]; then echo "scutil: simulated failure" >&2; exit 1; fi' \
+  'echo "${FAKE_HOST-hal}"' > "$T/stub/scutil"
 chmod 755 "$T/stub/"* "$T/badkeygen/ssh-keygen" "$T/badcmp/cmp" "$T/badrm/rm"
 export FAKE_REMOTE_HOME="$T/remote" FAKE_BADKEYGEN="$T/badkeygen" FAKE_BADCMP="$T/badcmp" FAKE_BADRM="$T/badrm" FAKE_KG_COUNT="$T/kg.count" FAKE_SUDO_LOG="$T/sudo.log"
 export HAL_AS_HAL_SSH="$T/stub/ssh" HAL_AS_HAL_TAILSCALE="$T/stub/tailscale"
@@ -183,7 +189,7 @@ DHOME="$T/david"; LKEY="$DHOME/.ssh/hal-as-hal"
 LPIN='from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding'
 MAC_LINE="$PIN ssh-ed25519 $BODY mac-main-key hal-as-hal 2026-01-01"
 reset_local() { reset_ak; printf '%s\n' "$MAC_LINE" >> "$AK"; rm -rf "$DHOME"; mkdir -p "$DHOME/.ssh"; chmod 700 "$DHOME/.ssh"; : > "$FAKE_SUDO_LOG"; }
-runl() { run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" HAL_AS_HAL_TEST_HOST="${HAL_AS_HAL_TEST_HOST-hal}" HAL_AS_HAL_TEST_USER="${HAL_AS_HAL_TEST_USER-david}" bash "$HELPER" hal-local; }
+runl() { run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" HAL_AS_HAL_SCUTIL="$T/stub/scutil" HAL_AS_HAL_TEST_USER="${HAL_AS_HAL_TEST_USER-david}" bash "$HELPER" hal-local; }
 lbody() { awk '{print $2}' "$LKEY.pub" 2>/dev/null; }
 mkkey() { ssh-keygen -q -t ed25519 -N "${1:-}" -C fake-local -f "$LKEY"; }
 nosudo() { [ ! -s "$FAKE_SUDO_LOG" ]; }
@@ -216,12 +222,14 @@ reset_local; mkkey; hk=$(cat "$LKEY" "$LKEY.pub" | shasum); h=$(shasum "$AK"); D
 check "L5b hal-local dry run, key there" '[ $RC = 0 ] && [ "$(shasum "$AK")" = "$h" ] && [ "$(cat "$LKEY" "$LKEY.pub" | shasum)" = "$hk" ] && nosudo && grep -q "^\[dry-run\] would use the existing" "$OUT"'
 
 # L6. not hal, or not david: refused before anything, dry run included
-reset_local; h=$(shasum "$AK"); HAL_AS_HAL_TEST_HOST=elsewhere runl
+reset_local; h=$(shasum "$AK"); FAKE_HOST=elsewhere runl
 check "L6 hal-local off hal: refused" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nokey && nosudo && grep -q "runs only on hal as david" "$OUT"'
 HAL_AS_HAL_TEST_USER=hal runl
 check "L6b hal-local as another account: refused" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nokey && nosudo && grep -q "runs only on hal as david" "$OUT"'
-HAL_AS_HAL_TEST_HOST=elsewhere DOTFILES_DRY_RUN=1 runl
+FAKE_HOST=elsewhere DOTFILES_DRY_RUN=1 runl
 check "L6c hal-local dry run off hal: refused" '[ $RC = 1 ] && nokey && nosudo && ! grep -q "dry-run" "$OUT"'
+FAKE_SCUTIL_FAIL=1 runl
+check "L6d hal-local host check fails: said so, refused" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nokey && nosudo && grep -q "the host check failed (.*scutil --get LocalHostName exited 1)" "$OUT" && grep -q "simulated failure" "$OUT" && ! grep -q "runs only on hal" "$OUT"'
 
 # L7. sudo refuses: no key created, nothing changed
 reset_local; h=$(shasum "$AK"); FAKE_SUDO_DENY=1 runl
@@ -269,6 +277,15 @@ reset_ak; : > "$FAKE_SUDO_LOG"; h=$(shasum "$AK"); run env HOME="$DHOME" HAL_AS_
 check "L15 unknown argument" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "^usage:" "$OUT" && nosudo'
 run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" bash "$HELPER" hal-local extra
 check "L15b extra argument" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "^usage:" "$OUT" && nosudo'
+
+# L16. hal's authorized_keys belongs to another account (here a link to root's /etc/hosts):
+# refused by the ownership guard before any backup or write
+if [ -O /etc/hosts ]; then
+  echo "== L16 skipped: this account owns /etc/hosts, so it can't stand in for another owner"
+else
+  reset_local; rm -f "$AK"; ln -s /etc/hosts "$AK"; runl
+  check "L16 hal-local refuses a file it doesn't own" '[ $RC = 1 ] && [ -L "$AK" ] && grep -q "authorized_keys isn.t owned by" "$OUT" && ! ls "$AK".bak-* >/dev/null 2>&1'
+fi
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
