@@ -310,7 +310,10 @@ the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
 - The Mac's pin is IPv4 only. If ssh from the Mac ever reaches hal over the tailnet's IPv6
   address, hal refuses both of the Mac's keys.
 
-#### Revoking a `hal-as-hal` key
+#### Revoking hal's `hal-as-hal` key
+
+This section doesn't revoke the Mac's main key (its `mac-main-key hal-as-hal` line in `hal`'s
+authorized_keys); a later ticket documents that.
 
 In `david`'s own shell on hal, run `sudo -u hal -e ~hal/.ssh/authorized_keys` (David's
 password), delete every line that carries the key's marker, `hal-local-key hal-as-hal`, and
