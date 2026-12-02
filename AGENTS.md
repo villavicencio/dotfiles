@@ -235,7 +235,7 @@ Run these before committing. `bin/dot` (`~/.local/bin/dot` once installed) wraps
 | `op-agent` guards (after changing `bin/op-agent`) | `ci/op-agent-checks.sh` | exit 0 (local only, stub `op`) |
 | Desktop Commander remote log rotation (after changing the job's logging in `helpers/desktop_commander_remote.sh`) | `ci/desktop-commander-remote-log-checks.sh` | exit 0 (local only, macOS, fake HOME; e2e needs Node) |
 | hal memory mirror (after changing `helpers/hal_memory_pull.sh` or its installer) | `ci/hal-memory-pull-checks.sh` | exit 0 (local only, macOS, temp folders, fake ssh, stub launchctl) |
-| hal-as-hal key (after changing `helpers/add_hal_as_hal_key.sh`) | `ci/hal-as-hal-key-checks.sh` | exit 0 (local only, temp folders, fake ssh and tailscale) |
+| hal-as-hal key (after changing `helpers/add_hal_as_hal_key.sh`) | `ci/hal-as-hal-key-checks.sh` | exit 0 (local only, temp folders, fake ssh, sudo and tailscale) |
 | hal shared clone (after changing `helpers/hal_shared_clone.sh`, `helpers/hal_shared_clone_sync.sh` or `helpers/hal_dotfiles_sync_check.sh`) | `ci/hal-shared-clone-checks.sh` | exit 0 (local only, macOS, temp folders, fake ssh, a local bare repo for GitHub) |
 | Statusline ctx meter (after changing `claude/statusline-command.sh`) | `ci/statusline-checks.sh` | exit 0 (local only, temp `CLAUDE_CONFIG_DIR`, needs `jq`) |
 | Model credit (after changing `bin/model-credit` or `bin/lib/model-credit.py`) | `ci/model-credit-checks.sh` | exit 0 (local only, fixture git repos behind a fake `gh`, a file for Linear) |
@@ -356,7 +356,7 @@ previews it. In short:
 Verify with `ci/server-profile-checks.sh static`. The full write-up (layers, overlays,
 `~/.zshenv` backup, CI's `macos-server` job) is in `docs/reference/install-and-server.md`.
 
-A Claude or Codex session that runs its own SSH commands as `hal` uses `ssh hal-as-hal` (the Mac's main key, `User hal`), never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` and `axiom` launchers keep their path (Orca's `hal-svc` environment, then `sudo -u hal -i`). The alias is machine-local in the Mac's `~/.ssh/config`, not tracked, and works only after the setup steps in "Reaching hal as `hal`" in `docs/reference/install-and-server.md` (VIL-700).
+A Claude or Codex session that runs its own SSH commands as `hal` uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` and `axiom` launchers keep their path (Orca's `hal-svc` environment, then `sudo -u hal -i`). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in "Reaching hal as `hal`" in `docs/reference/install-and-server.md` (VIL-700).
 
 Once VIL-700's move is complete on hal (its `relink` step, run as `hal` with `DOTFILES_DRY_RUN=1`, says `done already`), `hal`'s dotfiles links point into `david`'s clone. Pull it as `david` (`ssh hal`); don't run git in it as `hal`, and don't give `hal` a `safe.directory` entry for it; don't run `./install` as `hal` from it until VIL-736. The steps, Atlas's hourly check and recovery are in "One dotfiles clone on hal" in `docs/reference/install-and-server.md`.
 

@@ -100,18 +100,21 @@ that no LaunchAgent was added. It also checks that a second run changes nothing.
 ### Reaching hal as `hal` (VIL-700)
 
 `hal` is the service account Atlas, Axiom, LM Studio and MergeWren run in. Treat it as
-production. These SSH aliases in the personal Mac's `~/.ssh/config` (machine-local, not
-tracked; `docs/reference/shell-and-path.md`) reach hal as `david` or `hal`:
+production. These SSH aliases reach hal as `david` or `hal`. They are machine-local, not
+tracked (`docs/reference/shell-and-path.md`): all of them in the personal Mac's
+`~/.ssh/config`, and `hal-as-hal` also in `david`'s `~/.ssh/config` on hal:
 
 | Alias | Logs in as | Key | Use |
 |---|---|---|---|
 | `hal` | `david` | the Mac's main key, `~/.ssh/id_ed25519` | Anything done as `david`, including `david`'s dotfiles clone |
-| `hal-as-hal` (after the setup below) | `hal` | the Mac's main key | Claude and Codex sessions that run their own SSH commands as `hal`; David too |
+| `hal-as-hal` on the Mac (after "Setup on the personal Mac") | `hal` | the Mac's main key | Claude and Codex sessions that run their own SSH commands as `hal`; David too |
+| `hal-as-hal` on hal, as `david` (after "Setup on hal") | `hal` | `david`'s `~/.ssh/hal-as-hal` on hal, which `hal` accepts only from 127.0.0.1 and ::1 | The same, for sessions on hal (they run as `david`) |
 | `hal-orca` | `hal` | `~/.ssh/hal-orca` | Orca's `hal-orca` environment only (its server on hal runs as `hal`) |
 | `hal-svc` | `david`, then `sudo -u hal -i` | the main key, then David's password | David by hand |
 
-`hal-as-hal` exists only on a Mac where the setup below has been done. Until then the alias
-is missing, and the main key is not on `hal`'s `authorized_keys`.
+`hal-as-hal` exists only where its setup below has been done: on the personal Mac, or on hal
+as `david`. Until then the alias is missing there, and that machine's key is not on `hal`'s
+`authorized_keys`.
 
 `hal-svc` is also the name of an Orca environment, which is a different thing: the one the
 `atlas` and `axiom` launchers open their tabs on (`docs/reference/hermes-commands.md`). Those
@@ -119,17 +122,21 @@ tabs log in as `david` and run `sudo -u hal -i` (`zsh/functions/atlas.sh`).
 
 Rules:
 
-- A Claude or Codex session that runs its own SSH commands as `hal` uses `hal-as-hal`. Never
-  `hal-orca`, which is Orca's key, and never `hal-svc`, which needs David's password.
+- A Claude or Codex session that runs its own SSH commands as `hal` uses `hal-as-hal`, on the
+  Mac and on hal alike. Never `hal-orca`, which is Orca's key, and never `hal-svc`, which
+  needs David's password.
 - David's `atlas` and `axiom` launchers keep their path: an Orca tab on the `hal-svc`
   environment, which logs in as `david`, then `sudo -u hal -i` (`zsh/functions/atlas.sh`,
   `zsh/functions/axiom.sh`, `docs/reference/hermes-commands.md`). VIL-700 doesn't change them.
-- A Claude Code session also needs a permission rule for the alias (setup step 4).
+- A Claude Code session also needs a permission rule for the alias (step 4 on the Mac, step 6
+  on hal).
 - `hal-as-hal` is a full shell as `hal`. Read before you write, and avoid installs and
   service restarts while the overnight pilot uses the local models (the window is in
   `docs/reference/hermes-commands.md`, "The 27B is shared").
 
-Setup, on the personal Mac only (the key is pinned to its tailnet address). Do the steps in
+#### Setup on the personal Mac
+
+The key is pinned to the Mac's tailnet address. Do the steps in
 order; nothing here exists until you do it. Before step 1, check on the Mac that
 `ssh -o BatchMode=yes hal-orca 'id -un'` prints `hal`, that `tailscale ip -4` prints an
 address, and that `~/.ssh/id_ed25519.pub` exists.
@@ -196,16 +203,120 @@ address, and that `~/.ssh/id_ed25519.pub` exists.
    Agents can't write that file; David adds the rule. The file and the rule are Claude
    Code's; a Codex session follows its own approval settings.
 
-What hal looks like after step 1:
+#### Setup on hal
+
+A Claude or Codex session on hal runs as `david` (VIL-1392). Its `hal-as-hal` uses a key of
+its own, `david`'s `~/.ssh/hal-as-hal` on hal, which `hal` accepts only from hal itself: the
+key's line in `hal`'s `authorized_keys` starts with
+`from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding`. The key has no passphrase, so a
+session can use it with no one there to type one; the pin makes a copy of it useless anywhere
+else. Once it's in, anything running as `david` on hal can act as `hal` without a password.
+That is David's choice (2026-12-02): a full shell, not a forced command or a sudoers line. The
+Mac's `hal-as-hal` is separate and doesn't change.
+
+Do the steps in order, on hal as `david`; nothing here exists until you do it. Before step 1,
+bring `david`'s dotfiles clone on hal to a `master` with this script's `hal-local` mode (from
+the Mac: `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`).
+
+1. **Create the key and add it to `hal`'s `~/.ssh/authorized_keys`.** David runs this by hand,
+   on hal as `david`, in a terminal with a tty (for example `ssh -t hal` from the Mac); an
+   agent session doesn't. sudo asks for David's password:
+
+   ```bash
+   bash ~/Projects/Personal/dotfiles/helpers/add_hal_as_hal_key.sh hal-local
+   ```
+
+   It refuses unless the machine's LocalHostName is `hal` (`scutil --get LocalHostName`) and
+   the account is `david`. After those checks and the key checks below, it runs `sudo -v`, and it
+   creates nothing until sudo accepts the password. If neither half of `~/.ssh/hal-as-hal` exists, it creates the key (ed25519, no
+   passphrase). If both exist, it uses them when the public half matches the private one; it
+   refuses one half alone, a pair that doesn't match, and a key with a passphrase. Then it
+   appends the public half to `hal`'s `~/.ssh/authorized_keys` as `hal` (`sudo -H -u hal`), the
+   same way the Mac's step 1 does: it checks the pin is exactly `127.0.0.1,::1`, makes a new
+   backup before appending, never rewrites or removes an existing line, and checks the file after
+   writing. The comment is `hal-local-key hal-as-hal <date>`. It prints the block for step 2;
+   it never writes `~/.ssh/config`.
+
+   The exit codes are the Mac's step 1's. 0: added, or already there with exactly the
+   intended options. 1: refused (here also: not on hal as `david`, or sudo refused), or a
+   check failed before `authorized_keys` was changed; a key this run created stays, and a
+   rerun uses it. 3: the key is there with other options, or none; nothing changed, and that
+   line is David's decision. 4: the write or a check after it failed; it names the backup to
+   restore. Any other code means sudo or the shell failed; look at the file. This lists its
+   fingerprints and the options of the `hal-local-key hal-as-hal` line:
+
+   ```bash
+   cd / && sudo -H -u hal /bin/bash -c 'ssh-keygen -lf ~/.ssh/authorized_keys; grep "hal-local-key hal-as-hal" ~/.ssh/authorized_keys | cut -d" " -f1'
+   ```
+
+   `DOTFILES_DRY_RUN=1` runs the host, account and key checks, prints what it would do and the
+   block for step 2, and changes nothing (no sudo). Running the script again is safe. After
+   changing it, run `ci/hal-as-hal-key-checks.sh`.
+
+2. **Add the alias to `david`'s `~/.ssh/config` on hal**, above any `Host *` block, as the
+   script printed it. Edit the file as `david`; no password. It is not tracked:
+
+   ```
+   Host hal-as-hal
+       HostName 127.0.0.1
+       User hal
+       IdentityFile ~/.ssh/hal-as-hal
+       IdentitiesOnly yes
+   ```
+
+3. **Accept hal's host key for 127.0.0.1 once**, if `david`'s `~/.ssh/known_hosts` doesn't
+   have it: run `ssh hal-as-hal 'id -un'` without BatchMode, compare the fingerprint ssh shows
+   with the one of the same type that
+   `for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done` prints, and answer
+   `yes` only if they match. If ssh doesn't ask, the key is known already.
+
+4. **Check it** on hal as `david`: `ssh -o BatchMode=yes hal-as-hal 'id -un'` prints `hal`,
+   and `ssh hal-as-hal 'grep "hal-local-key hal-as-hal" ~/.ssh/authorized_keys | cut -d" " -f1'`
+   prints `from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding`. "Host key verification
+   failed" means step 3 is missing; "Permission denied (publickey)" means step 1 is missing or
+   the connection didn't come from 127.0.0.1 or ::1; "Could not resolve hostname hal-as-hal"
+   means step 2 is missing.
+
+5. **Show that the pin refuses the key from anywhere else.** On hal, aim the same alias at
+   hal's tailnet name (the HostName of the Mac's `Host hal` block) instead of 127.0.0.1:
+
+   ```bash
+   ssh -o BatchMode=yes -o HostName=<hal's tailnet name> -o HostKeyAlias=127.0.0.1 hal-as-hal 'id -un'
+   ```
+
+   It must fail with `Permission denied (publickey)`: the connection now comes from hal's
+   tailnet address, which the pin doesn't list. `HostKeyAlias` checks hal's host key against
+   the one step 3 accepted (the same sshd), so a host key error can't stand in for the
+   refusal; any other error proves nothing. If it prints `hal`, the pin isn't working: revoke
+   the key (below). The private key never leaves hal.
+
+6. **Claude Code only:** add `Bash(ssh hal-as-hal:*)` to `david`'s `~/.claude/settings.json` on
+   hal. Agents can't write that file; David adds the rule. A Codex session follows its own
+   approval settings.
+
+#### What hal looks like after the setup
 
 - sshd lets `hal` in by public key only (`Match User hal` → `AuthenticationMethods publickey`
   in `/etc/ssh/sshd_config.d/200-hal.conf`). There is no `AllowUsers` line. This is already
-  so; step 1 doesn't change it.
-- `hal`'s `~/.ssh/authorized_keys` has one line per key, each pinned to the Mac's tailnet
-  IPv4 address with `from="<that address>",no-agent-forwarding,no-X11-forwarding`. The
-  `hal-orca` line is there already; step 1 adds the main key's line with the same options.
-- The pin is IPv4 only. If ssh ever reaches hal over the tailnet's IPv6 address, hal refuses
-  both keys.
+  so; neither setup changes it.
+- `hal`'s `~/.ssh/authorized_keys` has one line per key. The `hal-orca` line and the Mac's
+  main key's line are each pinned to the Mac's tailnet IPv4 address with
+  `from="<that address>",no-agent-forwarding,no-X11-forwarding`. The `hal-orca` line is there
+  already; the Mac's step 1 adds the main key's line with the same options. hal's step 1 adds
+  the line for `david`'s key on hal, pinned with `from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding`.
+- The Mac's pin is IPv4 only. If ssh from the Mac ever reaches hal over the tailnet's IPv6
+  address, hal refuses both of the Mac's keys.
+
+#### Revoking a `hal-as-hal` key
+
+Delete the key's one line from `hal`'s `~/.ssh/authorized_keys` and leave every other line as
+it is. hal's key is the line that ends in `hal-local-key hal-as-hal <date>`; the Mac's is the
+one that ends in `mac-main-key hal-as-hal <date>`. On hal, `sudo -u hal -i` (David's password),
+copy the file aside (`cp -p ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak-revoke`), then
+delete the line in an editor. `ssh-keygen -lf ~/.ssh/authorized_keys` then lists the other keys
+and not that one, and `ssh -o BatchMode=yes hal-as-hal 'id -un'` fails where that key was the
+one in use. Deleting the key files and the alias block is tidying up: without its line, the key
+opens nothing.
 
 ### One dotfiles clone on hal (VIL-700)
 

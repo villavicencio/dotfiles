@@ -12,6 +12,12 @@
 # PATH that runs the real one FAKE_SSHKEYGEN_OK_CALLS times (default 0), then fails;
 # FAKE_CMP_FAIL=1 does the same with a cmp that always fails, and FAKE_RM_FAIL=1 with an rm
 # that always fails.
+# hal-local mode (VIL-1392, the L cases) runs through runl, which always sets HOME to a temp
+# "david home", HAL_AS_HAL_SUDO to a fake sudo and the host and account checks' stand-ins, so
+# no case touches the real ~/.ssh or sudo. The fake sudo logs its arguments, answers `-v`
+# (FAKE_SUDO_DENY=1 refuses it), and runs `-H -u hal <command>` with HOME set to the same temp
+# "remote home" the fake ssh uses, so the hal side runs in macOS's /bin/bash 3.2. It honours
+# FAKE_SSHKEYGEN_FAIL like the fake ssh.
 # Cases are eval'd strings, so shellcheck sees their variables as unused.
 # shellcheck disable=SC2016,SC2034
 set -uo pipefail
@@ -40,8 +46,17 @@ printf '%s\n' '#!/bin/sh' \
   'echo "ssh-keygen: simulated failure" >&2; exit 1' > "$T/badkeygen/ssh-keygen"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$T/badcmp/cmp"
 printf '%s\n' '#!/bin/sh' 'echo "rm: simulated failure" >&2; exit 1' > "$T/badrm/rm"
+printf '%s\n' '#!/bin/sh' \
+  '# Fake sudo: log the call; -v answers the password check; -H -u hal runs as if logged in as hal.' \
+  'echo "$*" >> "$FAKE_SUDO_LOG"' \
+  'if [ -n "${FAKE_SUDO_DENY:-}" ]; then echo "Sorry, try again." >&2; exit 1; fi' \
+  'if [ "$*" = -v ]; then exit 0; fi' \
+  '[ "$1" = -H ] && [ "$2" = -u ] && [ "$3" = hal ] || { echo "fake sudo: unexpected arguments $*" >&2; exit 1; }' \
+  'shift 3' \
+  'if [ -n "${FAKE_SSHKEYGEN_FAIL:-}" ]; then PATH="$FAKE_BADKEYGEN:$PATH"; export PATH; fi' \
+  'HOME=$FAKE_REMOTE_HOME exec "$@"' > "$T/stub/sudo"
 chmod 755 "$T/stub/"* "$T/badkeygen/ssh-keygen" "$T/badcmp/cmp" "$T/badrm/rm"
-export FAKE_REMOTE_HOME="$T/remote" FAKE_BADKEYGEN="$T/badkeygen" FAKE_BADCMP="$T/badcmp" FAKE_BADRM="$T/badrm" FAKE_KG_COUNT="$T/kg.count"
+export FAKE_REMOTE_HOME="$T/remote" FAKE_BADKEYGEN="$T/badkeygen" FAKE_BADCMP="$T/badcmp" FAKE_BADRM="$T/badrm" FAKE_KG_COUNT="$T/kg.count" FAKE_SUDO_LOG="$T/sudo.log"
 export HAL_AS_HAL_SSH="$T/stub/ssh" HAL_AS_HAL_TAILSCALE="$T/stub/tailscale"
 
 ssh-keygen -q -t ed25519 -N '' -C fake-orca -f "$T/orca" || exit 1
@@ -161,6 +176,99 @@ check "17 backup doesn't match" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && 
 reset_ak; h=$(shasum "$AK"); FAKE_CMP_FAIL=1 FAKE_RM_FAIL=1 run bash "$HELPER"
 left=$(find "$T/remote/.ssh" -name "authorized_keys.bak-*" | head -n 1)
 check "18 leftover backup named" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && [ -n "$left" ] && grep -qF "remove the incomplete copy $left" "$OUT" && grep -q "remove it by hand" "$OUT" && ! grep -q "nothing changed" "$OUT"'
+
+# hal-local mode (VIL-1392). runl always runs the helper with the temp david home, the fake
+# sudo, and stand-ins for the host and account checks (hal and david unless a case sets them).
+DHOME="$T/david"; LKEY="$DHOME/.ssh/hal-as-hal"
+LPIN='from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding'
+MAC_LINE="$PIN ssh-ed25519 $BODY mac-main-key hal-as-hal 2026-01-01"
+reset_local() { reset_ak; printf '%s\n' "$MAC_LINE" >> "$AK"; rm -rf "$DHOME"; mkdir -p "$DHOME/.ssh"; chmod 700 "$DHOME/.ssh"; : > "$FAKE_SUDO_LOG"; }
+runl() { run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" HAL_AS_HAL_TEST_HOST="${HAL_AS_HAL_TEST_HOST-hal}" HAL_AS_HAL_TEST_USER="${HAL_AS_HAL_TEST_USER-david}" bash "$HELPER" hal-local; }
+lbody() { awk '{print $2}' "$LKEY.pub" 2>/dev/null; }
+mkkey() { ssh-keygen -q -t ed25519 -N "${1:-}" -C fake-local -f "$LKEY"; }
+nosudo() { [ ! -s "$FAKE_SUDO_LOG" ]; }
+nokey() { ! [ -e "$LKEY" ] && ! [ -e "$LKEY.pub" ]; }
+block() { grep -qx "Host hal-as-hal" "$OUT" && grep -qx "    HostName 127.0.0.1" "$OUT" && grep -qx "    User hal" "$OUT" && grep -qx "    IdentityFile ~/.ssh/hal-as-hal" "$OUT" && grep -qx "    IdentitiesOnly yes" "$OUT"; }
+
+# L1. clean add: key made (600, no passphrase), line appended after the orca and Mac lines with
+# the localhost pin, sudo asked first, block printed
+reset_local; runl; LB=$(lbody)
+check "L1 hal-local clean add" '[ $RC = 0 ] && [ -n "$LB" ] && [ "$(lines)" = 3 ] && [ "$(head -n 1 "$AK")" = "$ORCA_LINE" ] && [ "$(sed -n 2p "$AK")" = "$MAC_LINE" ] && [ "$(tail -n 1 "$AK" | cut -d" " -f1-5)" = "$LPIN ssh-ed25519 $LB hal-local-key hal-as-hal" ] && [ "$(/usr/bin/stat -f %Lp "$LKEY")" = 600 ] && ssh-keygen -y -P "" -f "$LKEY" >/dev/null 2>&1 && [ "$(head -n 1 "$FAKE_SUDO_LOG")" = -v ] && grep -qxF -- "-H -u hal /bin/bash -s -- 127.0.0.1,::1 ssh-ed25519 $LB local" "$FAKE_SUDO_LOG" && ls "$AK".bak-* >/dev/null 2>&1 && block && ! grep -qF "$LB" "$OUT"'
+
+# L2. second run: key reused, nothing appended, block printed again
+h=$(shasum "$AK"); hk=$(cat "$LKEY" "$LKEY.pub" | shasum); : > "$FAKE_SUDO_LOG"; runl
+check "L2 hal-local second run" '[ $RC = 0 ] && [ "$(shasum "$AK")" = "$h" ] && [ "$(cat "$LKEY" "$LKEY.pub" | shasum)" = "$hk" ] && grep -q "already present with the intended options" "$OUT" && block'
+
+# L3. the key is there with the tailnet pin: exit 3, nothing changed, no block
+reset_local; mkkey; LB=$(lbody); printf '%s\n' "$PIN ssh-ed25519 $LB old" >> "$AK"
+h=$(shasum "$AK"); runl
+check "L3 hal-local key present, tailnet pin" '[ $RC = 3 ] && [ "$(shasum "$AK")" = "$h" ] && grep -qF "options on hal: $PIN" "$OUT" && grep -qF "intended:       $LPIN" "$OUT" && ! grep -qx "Host hal-as-hal" "$OUT"'
+
+# L4. the key is there pinned to 127.0.0.1 only: the pin must be exactly 127.0.0.1,::1
+reset_local; mkkey; LB=$(lbody); printf '%s\n' "from=\"127.0.0.1\",no-agent-forwarding,no-X11-forwarding ssh-ed25519 $LB old" >> "$AK"
+h=$(shasum "$AK"); runl
+check "L4 hal-local key present, pin without ::1" '[ $RC = 3 ] && [ "$(shasum "$AK")" = "$h" ] && grep -qF "options on hal: from=\"127.0.0.1\",no-agent" "$OUT"'
+
+# L5. dry run: checks only, no sudo, no key, block printed
+reset_local; h=$(shasum "$AK"); DOTFILES_DRY_RUN=1 runl
+check "L5 hal-local dry run" '[ $RC = 0 ] && [ "$(shasum "$AK")" = "$h" ] && nokey && nosudo && grep -q "^\[dry-run\] would create .*hal-as-hal (ed25519, no passphrase)" "$OUT" && grep -qF "options from=\"127.0.0.1,::1\",no-agent-forwarding,no-X11-forwarding" "$OUT" && block'
+reset_local; mkkey; hk=$(cat "$LKEY" "$LKEY.pub" | shasum); h=$(shasum "$AK"); DOTFILES_DRY_RUN=1 runl
+check "L5b hal-local dry run, key there" '[ $RC = 0 ] && [ "$(shasum "$AK")" = "$h" ] && [ "$(cat "$LKEY" "$LKEY.pub" | shasum)" = "$hk" ] && nosudo && grep -q "^\[dry-run\] would use the existing" "$OUT"'
+
+# L6. not hal, or not david: refused before anything, dry run included
+reset_local; h=$(shasum "$AK"); HAL_AS_HAL_TEST_HOST=elsewhere runl
+check "L6 hal-local off hal: refused" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nokey && nosudo && grep -q "runs only on hal as david" "$OUT"'
+HAL_AS_HAL_TEST_USER=hal runl
+check "L6b hal-local as another account: refused" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nokey && nosudo && grep -q "runs only on hal as david" "$OUT"'
+HAL_AS_HAL_TEST_HOST=elsewhere DOTFILES_DRY_RUN=1 runl
+check "L6c hal-local dry run off hal: refused" '[ $RC = 1 ] && nokey && nosudo && ! grep -q "dry-run" "$OUT"'
+
+# L7. sudo refuses: no key created, nothing changed
+reset_local; h=$(shasum "$AK"); FAKE_SUDO_DENY=1 runl
+check "L7 hal-local sudo refused" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nokey && grep -q "sudo didn.t authenticate; nothing changed" "$OUT"'
+
+# L8. only one half of the key: refused, the half left as it was
+reset_local; mkkey; rm -f "$LKEY.pub"; h=$(shasum "$AK"); hk=$(shasum < "$LKEY"); runl
+check "L8 hal-local private half only" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && [ "$(shasum < "$LKEY")" = "$hk" ] && ! [ -e "$LKEY.pub" ] && nosudo && grep -q "only one of" "$OUT"'
+reset_local; mkkey; rm -f "$LKEY"; runl
+check "L8b hal-local public half only" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && ! [ -e "$LKEY" ] && nosudo && grep -q "only one of" "$OUT"'
+
+# L9. halves that don't match (an old .pub left next to a new key): refused
+reset_local; mkkey; cp "$T/main.pub" "$LKEY.pub"; h=$(shasum "$AK"); runl
+check "L9 hal-local halves don't match" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nosudo && grep -q "doesn.t match" "$OUT"'
+
+# L10. a key with a passphrase: refused (sessions couldn't use it)
+reset_local; mkkey not-empty; h=$(shasum "$AK"); runl
+check "L10 hal-local key with a passphrase" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nosudo && grep -q "with no passphrase" "$OUT"'
+
+# L11. an RSA key at that path: refused
+reset_local; cp "$T/rsa" "$LKEY"; cp "$T/rsa.pub" "$LKEY.pub"; h=$(shasum "$AK"); runl
+check "L11 hal-local non-ed25519 key" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && nosudo && grep -q "not an ed25519 public key" "$OUT"'
+
+# L12. the hal side's pin checks are exact per mode, called directly
+reset_ak; h=$(shasum "$AK")
+run hal_side '127.0.0.1' ssh-ed25519 "$BODY" local
+check "L12 local pin without ::1 (hal side)" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "unexpected pin address" "$OUT"'
+run hal_side 100.64.0.7 ssh-ed25519 "$BODY" local
+check "L12b tailnet pin in local mode (hal side)" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "unexpected pin address" "$OUT"'
+run hal_side '127.0.0.1,::1' ssh-ed25519 "$BODY"
+check "L12c localhost pin in Mac mode (hal side)" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "unexpected pin address" "$OUT"'
+run hal_side '127.0.0.1,::1' ssh-ed25519 "$BODY" other
+check "L12d unknown mode (hal side)" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "unknown mode" "$OUT"'
+
+# L13. ssh-keygen fails re-reading the file after the append, through sudo: exit 4, backup named
+reset_local; rm -f "$FAKE_KG_COUNT"; h=$(shasum < "$AK"); FAKE_SSHKEYGEN_FAIL=1 FAKE_SSHKEYGEN_OK_CALLS=2 runl
+check "L13 hal-local check after the append fails" '[ $RC = 4 ] && grep -q "Restore with: cp -p" "$OUT" && [ "$(shasum < "$AK".bak-*)" = "$h" ] && ! grep -qx "Host hal-as-hal" "$OUT"'
+
+# L14. david has no ~/.ssh yet: made with mode 700, then the clean add
+reset_local; rm -rf "$DHOME/.ssh"; runl
+check "L14 hal-local makes ~/.ssh" '[ $RC = 0 ] && [ "$(/usr/bin/stat -f %Lp "$DHOME/.ssh")" = 700 ] && [ "$(lines)" = 3 ] && [ -f "$LKEY" ]'
+
+# L15. any other argument: usage, Mac mode doesn't run
+reset_ak; : > "$FAKE_SUDO_LOG"; h=$(shasum "$AK"); run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" bash "$HELPER" hal-locl
+check "L15 unknown argument" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "^usage:" "$OUT" && nosudo'
+run env HOME="$DHOME" HAL_AS_HAL_SUDO="$T/stub/sudo" bash "$HELPER" hal-local extra
+check "L15b extra argument" '[ $RC = 1 ] && [ "$(shasum "$AK")" = "$h" ] && grep -q "^usage:" "$OUT" && nosudo'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
