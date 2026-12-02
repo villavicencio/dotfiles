@@ -323,7 +323,9 @@ For hal's key, run it in `david`'s own shell on hal, before you delete `~/.ssh/h
 (without the key file, ssh has no key to offer and can fail the same way). For the Mac's key, run
 it on the Mac. Any other failure proves nothing: "Connection refused", "Host key verification
 failed", "Could not resolve hostname hal-as-hal" or a timeout mean ssh never got as far as
-offering the key.
+offering the key. If the check still logs in, another line carries the same key without the
+marker: find it by the key's base64 body, the second field of the key's `.pub`
+(`~/.ssh/hal-as-hal.pub` on hal, `~/.ssh/id_ed25519.pub` on the Mac), and delete that line too.
 
 After the proof, deleting the key files and the alias block is tidying up: without its line,
 the key opens nothing.
