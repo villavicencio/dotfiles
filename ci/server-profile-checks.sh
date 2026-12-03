@@ -308,15 +308,16 @@ cmd_launchagents() {
   real="$( unset TMUX; export TMUX_TMPDIR="$d"
     if ! tmux new-session -d -s check; then echo "START_FAILED"; exit 0; fi
     sleep 3
-    printf 'boot=%s plugins=%s\n' "$(tmux show -gqv @continuum-boot)" \
+    printf 'boot=%s restore=%s plugins=%s\n' "$(tmux show -gqv @continuum-boot)" \
+      "$(tmux show -gqv @continuum-restore)" \
       "$(tmux list-keys 2>/dev/null | grep -q tmux-resurrect && echo loaded || echo missing)"
     tmux kill-server )"
   rm -rf "$d"
   echo "installed-config tmux server: $real"
   case "$real" in
     START_FAILED*) err "a tmux server with the installed config failed to start; the LaunchAgent check proves nothing" ;;
-    "boot=off plugins=loaded") ok "installed config: plugins loaded with @continuum-boot off" ;;
-    *) err "installed config: expected plugins loaded with boot off, got [$real]" ;;
+    "boot=off restore=off plugins=loaded") ok "installed config: plugins loaded with boot and restore off" ;;
+    *) err "installed config: expected plugins loaded with boot and restore off, got [$real]" ;;
   esac
   if [ -e "$plist" ]; then err "a tmux server with the installed config wrote $plist"; else ok "tmux with the installed config wrote no LaunchAgent"; fi
 }
