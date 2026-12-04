@@ -128,7 +128,7 @@ This only hides them from the sidebar; the worktrees stay on disk.
 - `--agent` without `--surface` can open a terminal even when the agent's Chat UI default is Chat; pass `--surface chat` and read `launch.outcome` / `launch.receipt.detail` from `--json`. Source: on 2026-11-25, VIL-925's worktree was created without the flag and Claude opened as a terminal although Settings > Chat UI had Chat as Claude's default; the cause is unknown.
 - `orca agent launch --agent opencode --surface chat --json` opened a chat: `result.outcome.kind` was `structured`, `result.receipt.mode` `structured`, and `receipt.detail` "Started a structured chat session, as requested." On `orca agent launch` the outcome sits at `result.outcome`, with no `launch` level (the first bullet's `launch.` prefix was not re-checked for `orca worktree create --agent`). The new chat wasn't in `orca agent list --worktree path:<dir>` right after the launch, so the launch result's `sessionId` is the only handle. `orca agent installed` lists `opencode` once the Homebrew formula is installed (`brew/Brewfile` behind `HOMEBREW_DOTFILES_OPENCODE`, `brew/Brewfile.server` on hal). Source: personal Mac, Orca 1.4.282, 2026-11-30 (VIL-1338); a terminal launch wasn't tried.
 - `orca project setup-delete --force` detaches a chat from its worktree but leaves the chat's Claude process running. Find and stop that process yourself before treating the worktree as free (`lsof +D <worktree>` lists it). Source: the VIL-1178 session's closeout note, 2026-11-26 on hal (Orca 1.4.277). It was seen while removing a disposable test clone and hasn't been re-run since.
-- A disposable agent that must later be ended (a test fixture's "unavailable owner") goes in a terminal: `orca worktree create --agent claude --surface terminal --setup skip --prompt ...`. `orca terminal close --terminal <handle>` then ends it through Orca (`ptyKilled: true`; the `claude` pid and its SendMessage socket are gone within seconds). A chat can't be ended that way: Orca has no CLI to close a chat, and a chat in state `done` keeps its `claude` process running. Source: VIL-1218 live test case B, 2026-11-27 on hal (Orca 1.4.277). A terminal agent
+- A disposable agent that must later be ended (a test fixture's "unavailable owner") goes in a terminal: `orca worktree create --agent claude --surface terminal --setup skip --prompt ...`. `orca terminal close --terminal <handle>` then ends it through Orca (`ptyKilled: true`; the `claude` pid and its SendMessage socket are gone within seconds). A chat can't be ended that way: Orca has no CLI to close a chat. A chat in state `done` doesn't show whether its `claude` process is still alive. The process ends when the chat is closed (`user-close`), when its context is cleared (`context-clear`), or when Orca stops it as idle (`evict`; see "Orca stops idle chats after 30 minutes"). Source: VIL-1218 live test case B, 2026-11-27 on hal (Orca 1.4.277). A terminal agent
   still has an Orca session UUID (`orca agent list --worktree path:<dir>` and `orca agent show`
   print it, kind `terminal`); Orca just doesn't export `ORCA_AGENT_SESSION_ID` into its shell, so
   read the id from the CLI, not from inside the pane (VIL-1218 T8 fixture, 2026-11-27).
@@ -143,6 +143,71 @@ This only hides them from the sidebar; the worktrees stay on disk.
   - `worker-release` never lists the bound terminals it closed in its receipt, and a failed close appears only in Orca's log.
   - `worker-start` picks chat or terminal from the "new agent tabs" setting and has no flag to override it.
   - A chat handed a task with `--terminal orca_session_id:<id>` is recorded as external (mode terminal, ownership external). `worker-release` then always returns `retained`, so Orca never closes that chat.
+
+## Orca stops idle chats after 30 minutes
+
+Read from orcad `0.1.0+4a78f382ffff` (Orca 1.4.287) `orcad-server.js` and its log on hal,
+2026-12-04 (VIL-1415). On hal it ended the Skills Director chat five times on 2026-12-03 (UTC).
+The setting below was not changed, so turning it off is known from the code only.
+
+- **What it looks like.** The chat's agent process ends, and the active daemon's log,
+  `~/.orca-remote/orcad-<build>/orcad.log` with `<build>` from
+  `jq -r .active ~/.orca-remote/orcad-active.json`, records:
+  ```text
+  [agent-session] provider-exit: agent process ended by Orca {
+    ...
+    endedBy: 'orca',
+    reason: 'closed by Orca',
+    closeCause: 'evict',
+    ...
+  }
+  ```
+  The other causes in that log are `context-clear` and `user-close`. `orca agent list` shows
+  the chat as `done` before and after the stop, so `done` alone doesn't say whether the process
+  is alive. The chat drops out of ListAgents and a SendMessage to its old address fails with
+  ENOENT (VIL-1415's evidence from other sessions, not re-checked here).
+- **Trigger.** A sweep runs every 5 minutes (on hal since 2026-12-02: at `:x4:03` and `:x9:03`
+  UTC). It stops a chat whose last activity is older than the idle window. A chat that still owes
+  work (an active turn, queued input, an open dispatch, child work or a pending prompt) is
+  marked active instead, which restarts its idle clock. The tick doesn't check whether a client
+  has the chat open. The window is the setting `nativeChatIdleStopMinutes`: default `30`, and
+  `0` turns the sweep off. The daemon reads it at each tick, so a change needs no restart.
+- **Finished bot runs use the same setting.** When a bot run finishes, Orca stops its chat at
+  once unless a client has it open; with `0` it doesn't, so finished runs keep their agent
+  processes. On hal most stops off the 5-minute tick land in the first minutes of each hour,
+  on chats with no workspace (bot runs by inference; the log doesn't name the caller).
+- **The control is a per-host setting, not Agent hibernation.** The value the daemon uses lives
+  on the host that runs the chat, in `~/.orca/profiles/<profile>/profile-state.db` (SQLite,
+  `settings` document), where `<profile>` is `activeProfileId` in
+  `~/.orca/orca-profile-index.json` (`local-default` on hal). Orca's docs put an option for when
+  idle chat agents stop under Settings → Chat UI → Behavior ("select Never to keep them
+  running", https://orca.dev/docs/agents/native-chat, fetched 2026-12-04 02:30 UTC); the
+  app's code isn't on hal, so that this option writes `nativeChatIdleStopMinutes` is inferred
+  from the docs and the setting's name. Settings → Experimental → Agent hibernation, with its
+  30-minute "Hibernate after", pauses agent terminals only, and the daemon never reads its
+  window (`agentHibernationIdleMs`), so turning it off leaves chats alone.
+- **No checked way to change it on hal.** hal has no Orca app, and the CLI has no command for
+  this setting. Editing the SQLite file isn't a documented route. The open
+  question is whether the Chat UI option, in the app on the Mac that drives hal's server, edits
+  hal's value (for example through the settings host picker); until someone tries it and the
+  check below prints the new value, treat that route as untested.
+- **Check it (read-only):**
+  ```bash
+  p=$(jq -r .activeProfileId ~/.orca/orca-profile-index.json)
+  sqlite3 "file:$HOME/.orca/profiles/$p/profile-state.db?mode=ro" \
+    "select json_extract(payload, '$.nativeChatIdleStopMinutes') from profile_state_documents where domain = 'settings'"
+  ```
+  `30`, or nothing (the default), means idle chats stop after 30 minutes; `0` means never. hal's
+  `david` runtime printed `30` on 2026-12-04. It covers every chat on that runtime, not only
+  Skills. The `hal` account runs its own daemon with its own settings (not checked).
+- **Daemon upgrade.** The installed, not yet active build `0.1.0+afe83e9b5831` has the same
+  sweep, default and setting. Settings live in `~/.orca`, not in the build folder, so a value set
+  now carries over; only the log moves to that build's folder.
+- **Workaround.** Open the chat in Orca: it resumes with its conversation ("Stopping an idle
+  agent does not delete its conversation", same page) and comes back under a new SendMessage
+  name (the Skills Director, 2026-12-04, per VIL-1415). `orca orchestration send --to
+  orca_session_id:<id> --body-file <file>` wakes it too (see "Launching an agent in a
+  worktree"). Until then every message to its old address fails.
 
 ## What survives an Orca restart or update, and a reboot
 
