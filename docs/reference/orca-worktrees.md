@@ -176,18 +176,21 @@ The setting below was not changed, so turning it off is known from the code only
   once unless a client has it open; with `0` it doesn't, so finished runs keep their agent
   processes. On hal most stops off the 5-minute tick land in the first minutes of each hour,
   on chats with no workspace (bot runs by inference; the log doesn't name the caller).
-- **The control is the host's Chat UI setting, not Agent hibernation.** The app shows it under
-  Settings → Chat UI → Behavior, when idle chat agents stop ("select Never to keep them
-  running", https://orca.dev/docs/agents/native-chat, fetched 2026-12-04 02:30 UTC). The value
-  the daemon uses lives on the host that runs the chat, in
-  `~/.orca/profiles/<profile>/profile-state.db` (SQLite, `settings` document), where
-  `<profile>` is `activeProfileId` in `~/.orca/orca-profile-index.json` (`local-default` on
-  hal). Settings → Experimental →
-  Agent hibernation, with its 30-minute "Hibernate after", pauses agent terminals only, and the
-  daemon never reads its window (`agentHibernationIdleMs`), so turning it off leaves chats
-  alone. hal has no Orca app and the CLI has no command for this setting, so it's changed from
-  the app that drives hal's server, not by editing the database. Whether that app's Chat UI
-  pane edits hal's value (through the settings host picker) wasn't checked.
+- **The control is a per-host setting, not Agent hibernation.** The value the daemon uses lives
+  on the host that runs the chat, in `~/.orca/profiles/<profile>/profile-state.db` (SQLite,
+  `settings` document), where `<profile>` is `activeProfileId` in
+  `~/.orca/orca-profile-index.json` (`local-default` on hal). Orca's docs put an option for when
+  idle chat agents stop under Settings → Chat UI → Behavior ("select Never to keep them
+  running", https://orca.dev/docs/agents/native-chat, fetched 2026-12-04 02:30 UTC); the
+  app's code isn't on hal, so that this option writes `nativeChatIdleStopMinutes` is inferred
+  from the docs and the setting's name. Settings → Experimental → Agent hibernation, with its
+  30-minute "Hibernate after", pauses agent terminals only, and the daemon never reads its
+  window (`agentHibernationIdleMs`), so turning it off leaves chats alone.
+- **No checked way to change it on hal.** hal has no Orca app, and the CLI has no command for
+  this setting. Editing the SQLite file isn't a documented route. The open
+  question is whether the Chat UI option, in the app on the Mac that drives hal's server, edits
+  hal's value (for example through the settings host picker); until someone tries it and the
+  check below prints the new value, treat that route as untested.
 - **Check it (read-only):**
   ```bash
   p=$(jq -r .activeProfileId ~/.orca/orca-profile-index.json)
