@@ -390,6 +390,12 @@ in the verified edit procedure below. If more than one matches or any record's i
 cannot be established, stop for operator resolution. A schedule with the same name on a
 different bot does not match. Only create when there are zero matches.
 
+This template is for a weekly schedule. Before running it, take the approved trigger
+(`weekly` for this template), day, time and IANA timezone from the merged review record.
+Use those same values for the edit path and as the source of truth for readback.
+For any other trigger, stop and prepare a template with the flags appropriate to that
+approved trigger.
+
 Use this check at the start of the paused-create block:
 
 ```sh
@@ -399,6 +405,14 @@ Use this check at the start of the paused-create block:
   automation_name="<approved-automation-name>"
   # Use the same selector verified against bot_id on this host.
   bot_selector="<approved-bot-selector>"
+  approved_trigger="<approved-weekly-trigger>"
+  approved_day="<approved-day-0-6>"
+  approved_time="<approved-time-HH:MM>"
+  approved_timezone="<approved-IANA-timezone>"
+  [ "$approved_trigger" = weekly ] || exit 1
+  case "$approved_day" in [0-6]) ;; *) exit 1 ;; esac
+  case "$approved_time" in [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;; *) exit 1 ;; esac
+  case "$approved_timezone" in ''|*'<'*|*'>'*) exit 1 ;; esac
   list=$(orca automations list --json) || exit 1
   if ! printf '%s' "$list" | jq -es --arg bot "$bot_id" --arg name "$automation_name" '
     def nonempty: type == "string" and length > 0;
@@ -417,7 +431,8 @@ Use this check at the start of the paused-create block:
   prompt=$(reviewed_blob "prompts/<schedule>.md" && printf '.') || exit 1
   prompt=${prompt%.}
   response=$(orca automations create --bot "$bot_selector" --name "$automation_name" \
-    --trigger weekly --day 2 --time 10:15 --timezone America/Los_Angeles \
+    --trigger "$approved_trigger" --day "$approved_day" --time "$approved_time" \
+    --timezone "$approved_timezone" \
     --prompt "$prompt" --disabled --json) || exit 1
   printf '%s' "$response" | jq -es '
     if length != 1 then error("Expected one automation response") else .[0] end |
@@ -432,7 +447,7 @@ Use this check at the start of the paused-create block:
 Record the returned automation id privately. Keep it paused through the schedule readback
 and prompt byte comparison below; any failed check stops application without enabling.
 Always name an IANA timezone. Omitting it uses the host clock, which may differ across
-hosts. Here `--day 2` is Tuesday. Weekly days run from Sunday `0` to Saturday `6`.
+hosts. Weekly days run from Sunday `0` to Saturday `6`.
 
 **Recover an uncertain create or edit.** Treat a command error, unreadable response or failed
 validation as an unknown outcome. For a create, privately obtain a fresh, complete list on
@@ -487,8 +502,11 @@ sentinel and reviewed schedule, `--timezone`, `--disabled` and `--json` flags. R
 same verified ID in the paused response. An edit preserves its ID and history. Read back
 the same ID again after the edit.
 
-Check the stored `rrule` against the requested day and time, `timezone` against the exact
-approved IANA name, and `enabled` is `false`. Stop on any mismatch; keep the automation
+Compare the stored `rrule` with the approved trigger, day and time from the same merged
+review record used for create or edit. For this weekly template, require weekly frequency,
+the approved weekday and hour and minute, and no additional recurrence constraints.
+Require the stored `timezone` to equal the exact approved IANA name and `enabled` to be
+`false`. Stop on any mismatch or if you cannot verify the recurrence. Keep the automation
 paused while comparing its prompt below. `orca automations list --json` lists records
 under `.result.automations`; a single `show` uses `.result.automation`. Never print
 unfiltered create or edit JSON.
@@ -524,7 +542,7 @@ or any byte mismatch:
 ```
 
 Only after the prompt byte comparison above succeeds **and** the schedule readback
-matches the approved day, time and timezone with `enabled: false`, enable the automation
+matches the approved trigger, day, time and timezone with `enabled: false`, enable the automation
 if its approved intended state is enabled and the operator is authorized. Otherwise leave
 it paused. Any CLI error, invalid response or mismatch in either check blocks enablement.
 Use the same approved identity and record the exact stored `rrule` and `timezone` from
