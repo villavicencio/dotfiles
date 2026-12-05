@@ -65,6 +65,9 @@ plugins=(
   zsh-history-substring-search # Must load AFTER zsh-syntax-highlighting
 )
 
+# Reminder mode: tools such as Orca type commands into new shells, and the default update prompt reads a key and swallows the first character.
+zstyle ':omz:update' mode reminder
+
 source "$ZSH/oh-my-zsh.sh"
 
 # Shell options for better performance
