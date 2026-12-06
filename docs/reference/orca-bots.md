@@ -250,12 +250,17 @@ on the chat's message box, and the window title stayed “Orca.”
 Compare the accessibility snapshot before and after an action. In the live
 probe, an accessibility press with an unverified receipt
 (`accessibility_action_unasserted`) and an unverified foreground synthetic
-click both took effect. A background synthetic click had no effect. The
-foreground synthetic click reset the Mac's `HIDIdleTime`. The tested
+click both took effect. The foreground synthetic click reset the Mac's
+`HIDIdleTime`. The tested
 accessibility press left it alone. Sample idle time before sending input
 when the distinction matters. Element indices belong to the snapshot session
 and can change between snapshots. Use the index and session from the latest
 snapshot together.
+
+The read-only probe also consulted a separate Head-chat test from
+2026-12-05 (UTC, MacBook Orca 1.4.291), in which a background synthetic
+middle click had no effect.
+[Background-click result](https://linear.app/villavicencio/issue/VIL-1272#comment-f15fbb05)
 
 [Read-only probe retro](https://linear.app/villavicencio/issue/VIL-1503#comment-4984abd3)
 · [Live probe](https://linear.app/villavicencio/issue/VIL-1503#comment-8f14cebd)
