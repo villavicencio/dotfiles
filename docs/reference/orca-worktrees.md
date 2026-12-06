@@ -66,8 +66,8 @@ W=$(orca worktree show --worktree "name:<display name>" --json | jq -r .result.w
   branch Orca could prove merged without the flag.
 
 **After a merge, normally run the cleanup before Force delete.** The [Director exception
-below](#removing-a-finished-ordinary-managers-worktree) changes this order only while the
-matched ordinary Manager is alive. This repo squash-merges, so Orca can
+below](#removing-a-finished-ordinary-skills-managers-worktree) changes this order only while the
+matched ordinary Skills Manager is alive. This repo squash-merges, so Orca can
 never prove the branch merged, and Force delete leaves it locally and on origin.
 `cleanup_merged_branch <pr> master` (`docs/agents/code-review.md`, "After the merge") deletes
 it in both places. git can't remove a worktree with a submodule, so the function detaches it
@@ -83,13 +83,13 @@ Run `git -C <worktree> switch --detach` first, which detaches at the worktree's 
 changes no files: the function then finds no worktree on the branch and deletes only the branch
 (skills, VIL-843 closeout, 2026-11-19).
 
-### Removing a finished ordinary Manager's worktree
+### Removing a finished ordinary Skills Manager's worktree
 
-The global Git rule gives the owning Director one exception to the removal-form process
-scan. It covers one verified, closed-out ordinary Manager chat in its own finished Orca
-worktree. Supervised workers follow their dispatch lifecycle. Every other removal still
-requires the removal-form scan with no session or process using the worktree. The following
-checks run from another checkout.
+The global Git rule gives the Skills Director one exception to the removal-form process
+scan on the approved Skills Orca host, hal. It covers one verified, closed-out ordinary
+Skills Manager chat in its own finished Orca worktree. Supervised workers follow their
+dispatch lifecycle. Every other removal still requires the removal-form scan with no
+session or process using the worktree. The following checks run from another checkout.
 
 1. **Match the exact worktree and chat.** Resolve the execution host, Orca worktree instance
    identity and canonical checkout path. Match them to Git's registered linked worktree and
@@ -101,8 +101,8 @@ checks run from another checkout.
    `ORCA_AGENT_SESSION_ID` from a process, reveal only that field.
 2. **Verify closeout and transcript independently.** Rerun `dv:director-mode`'s safe-closeout
    recheck against the acknowledged note, including current ticket and PR disposition,
-   branch and HEAD, and the handoff check. Verify the Manager went idle after the Director's
-   acknowledgement. Confirm there is no outstanding turn, queued
+   branch and HEAD, and the handoff check. Verify the Manager went idle after the note and
+   the Skills Director's acknowledgement. Confirm there is no outstanding turn, queued
    input, dispatch, child work, pending prompt or owed reply. An Orca state of `done` alone
    establishes none of this. Verify the transcript for the exact session through closeout is
    readable independently of the live chat. Retain or verify a readable copy outside the
@@ -127,11 +127,15 @@ checks run from another checkout.
    local objects. Keep the checkout if the removal would lose unique data or if any
    preservation claim cannot be verified. Use the current origin default branch or verified
    merged PR as the existing procedures require. Record branch and tip before removal.
-5. **Exclude resumes and recheck immediately before removing.** Require evidence that
-   resumes, queued work and custody changes are excluded from the final check through the
-   removal. An idle snapshot or a second list read alone leaves this race open. Under that
-   exclusion, recheck host, instance, path, session and process identity, no pending work,
-   and Git state. Hold if the exclusion cannot be established or any evidence changed.
+5. **Recheck immediately before removing.** Recheck the host, instance, path, session and
+   process identity, exclusive use, closeout and idle-after-note evidence, the retained
+   transcript, observed activity and queued work, and Git state. If there is new activity,
+   a resume, a custody change, a pending input, a competing user of the checkout, or any
+   missing, changed or ambiguous evidence, hold. When the checks still pass, proceed
+   directly to Orca removal. David accepted that the current Skills Orca host does not
+   block a message sent during removal. A message arriving after the final check can
+   race completion, so a passing check only establishes the activity observed before
+   removal. This acceptance applies to that message window for this Skills exception.
 6. **Remove through Orca before any Git cleanup.** On the verified execution host, use
    `orca worktree rm --worktree "identity:<identity key>" --force --json` with the exact
    identity from Orca's read-back. Require the host's CLI to support that selector and to
@@ -160,8 +164,8 @@ Neither an eligible cleanup nor a hold calls for an owner click, a screen fallba
 routine confirmation.
 
 The [scratch probe](https://linear.app/villavicencio/issue/VIL-1503#comment-8f14cebd) observed
-the matched Manager and its wrappers exit and the tab disappear. It left transcript
-retention and exclusion of concurrent resumes to be verified before using the exception.
+the matched Manager and its wrappers exit and the tab disappear. The Skills Director
+checks transcript retention and activity for each removal.
 
 ### Other cleanup notes
 
