@@ -9,7 +9,7 @@ severity: medium
 applies_when:
   - "A Claude Code session running inside an Orca worktree (~/orca/workspaces/dotfiles/<name>) has merged its own PR"
   - "An older copy of cleanup_merged_branch (before VIL-414) prints '<worktree> has initialized submodules: keeping <branch>'"
-  - "About to tell David to Force delete the worktree and come back to finish the branch cleanup"
+  - "Planning a Force delete while the session responsible for branch cleanup still runs in that worktree"
 root_cause: missing_workflow_step
 resolution_type: workflow_improvement
 tags: [orca, worktree, force-delete, cleanup-merged-branch, submodule, squash-merge, branch-cleanup]
@@ -32,9 +32,9 @@ on #234 (before VIL-414):
 <worktree> has initialized submodules: keeping feat/axiom-command
 ```
 
-(It was `bin/lib/cleanup-merged-branch.sh:46` then.) The documented way to remove such a worktree is
-Orca's Force delete, a human step (`docs/reference/orca-worktrees.md`, "Removing an Orca
-worktree takes Force delete"). Orca doesn't delete the branch either: in Orca 1.4.257 `orca worktree rm` keeps the
+(It was `bin/lib/cleanup-merged-branch.sh:46` then.) Removing such a worktree takes Orca's
+Force delete (`docs/reference/orca-worktrees.md`, "Removing an Orca worktree takes Force
+delete"). Orca doesn't delete the branch either: in Orca 1.4.257 `orca worktree rm` keeps the
 local branch by default, `--force` included, and `--delete-branch` deletes it only when Orca
 can prove it's merged (`orca worktree rm --help`, checked 2026-11-17;
 `docs/reference/orca-worktrees.md`). This repo squash-merges, so the branch's commit is never
@@ -48,9 +48,17 @@ been left behind on origin and locally.
 
 ## Guidance
 
-Two routes, depending on who merges.
+**Guarded Director route.** For a verified finished ordinary Manager whose chat is still
+alive, the owning Director follows the
+[Director exception](../../reference/orca-worktrees.md#removing-a-finished-ordinary-managers-worktree)
+from another checkout. Verify its safeguards, including late-mail protection, then confirm
+Orca removal before running any conditional Git branch cleanup. If a check fails or cannot
+be verified, record the hold and keep the checkout. The Director handles this without an
+owner tab-close request.
 
-**Default: the home session merges and cleans up.** `docs/agents/parallel-sessions.md`
+For ordinary cleanup, the route depends on who merges.
+
+**Ordinary default: the home session merges and cleans up.** `docs/agents/parallel-sessions.md`
 ("Roles") gives merges and the cleanup after each to the home session (the main checkout).
 A worktree session pushes, opens the PR, and hands it over (`SendMessage`). The home session
 merges, then updates and re-sources its copy of the function before running it:
@@ -62,13 +70,13 @@ source "$(git rev-parse --show-toplevel)/bin/lib/cleanup-merged-branch.sh"
 cleanup_merged_branch <pr> master
 ```
 
-A copy from before VIL-414 refuses the worktree instead of detaching it. The function detaches
-the worktree and deletes the branch, and then David Force deletes the worktree, the same
-cleanup-before-Force order as `docs/reference/orca-worktrees.md`, "After a merge, run the
-cleanup before Force delete". No session dies mid-procedure.
+A copy from before VIL-414 refuses the worktree instead of detaching it. On this ordinary
+route, the function detaches the worktree and deletes the branch after the required process
+scan. If the checkout remains, the home session verifies the pre-Force checks and removes it
+through Orca from outside the worktree.
 
-**When the worktree session merged its own PR** (David asked it to), it cleans up from inside the
-worktree, before the worktree is deleted:
+**Ordinary exception when the worktree session merged its own PR** (David asked it to).
+It cleans up from inside the worktree, before the worktree is deleted:
 
 ```bash
 source "$(git rev-parse --show-toplevel)/bin/lib/cleanup-merged-branch.sh"
@@ -91,15 +99,15 @@ is kept, and the worktree stays on it, whenever the local tip holds work the mer
 take or the worktree has changes or untracked files.
 
 Ignored files don't block the detach, since nothing is deleted, so the worktree can still hold
-some that exist nowhere else. The pre-Force checks below are still needed before David Force
-deletes it.
+some that exist nowhere else. The session responsible for removing the checkout runs the
+pre-Force checks below.
 
 Before VIL-414 the function refused here (`<worktree> has initialized submodules: keeping
 <branch>`), and #234's branch was cleaned up by hand with the same steps: a conditional
 `git push --force-with-lease=refs/heads/<b>:<oid> origin --delete <b>`, `git switch --detach`,
 then `git update-ref -d refs/heads/<b> <oid>`.
 
-Before telling David it's safe, run the pre-Force checks against the worktree
+Before Force delete, run the pre-Force checks against the worktree
 (`docs/reference/orca-worktrees.md`, "Removing an Orca worktree takes Force delete"):
 `git -C "$W" status --porcelain --ignored --untracked-files=all` (only the copied
 `.claude/settings.local.json` is expected; `cmp` it against the main checkout's copy), and the
@@ -127,9 +135,9 @@ hands him a step that can't be completed, in the session that just promised to f
 
 - Any agent session whose working directory is an Orca worktree of this repo (path under
   `~/orca/workspaces/`) and that is about to merge, or has merged, its own PR.
-- Not needed when the home session merges: it cleans up from outside the worktree, before
-  David's Force delete (or with `wt done` for a `wt new` worktree, which removes the worktree
-  itself; `wt done` doesn't manage Orca worktrees).
+- The home session cleans up from outside the worktree using the applicable route above.
+  For a worktree made with `wt new`, use `wt done` to remove it. Orca worktree removal
+  stays with Orca.
 
 ## Examples
 

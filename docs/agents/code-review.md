@@ -494,9 +494,16 @@ rounds (the first three) are for a PR under its reviewer.
 
 A merged PR's branch is deleted locally and on origin as part of the merge, without asking
 (global rule, VIL-340). The standing approval covers only the PR's own head branch, and
-only while it holds nothing the merge didn't. Run this function. Every check runs before
-anything changes, any failure returns before the next step, and each delete is conditional
-on the OID it checked. The branch name comes from the PR, never typed by hand.
+only while it holds nothing the merge didn't. The ordinary route uses the function below.
+Every check runs before anything changes, any failure returns before the next step, and
+each delete is conditional on the OID it checked. The branch name comes from the PR, never
+typed by hand.
+
+For a live ordinary Manager covered by the
+[Director exception](../reference/orca-worktrees.md#removing-a-finished-ordinary-managers-worktree),
+the owning Director verifies the exception's safeguards from another checkout and confirms
+Orca removal before running this function. The function's independent branch checks still
+apply. If any exception check fails or cannot be verified, hold the checkout and record why.
 
 ```bash
 source <dotfiles clone>/bin/lib/cleanup-merged-branch.sh   # ~/Projects/Personal/dotfiles on the desk Macs
@@ -535,7 +542,7 @@ same file.
   worktree can't be removed; it switches to the default branch, so before origin changes the
   function checks that the default branch exists and isn't checked out in another worktree.
   It also refuses a linked worktree that is locked.
-- **Worktrees with submodules are detached, not removed (VIL-414).** `git worktree remove`
+- **Ordinary cleanup detaches worktrees with submodules (VIL-414).** `git worktree remove`
   refuses a linked worktree with initialized submodules (its own `modules` git dir; an empty
   `.gitmodules` doesn't count), and every Orca worktree has one (dotbot). So the function
   detaches it with `git switch --detach` at its own HEAD, which changes no files, after origin
