@@ -54,7 +54,7 @@ W=$(orca worktree show --worktree "name:<display name>" --json | jq -r .result.w
 - If you changed anything inside `$W/dotbot/`, push it or copy it out first. A clean
   `git -C "$W/dotbot" status` doesn't show commits, tags or stash entries that exist only in
   that clone.
-- Before removing a worktree, run the removal form of “The worktree process scan” in
+- For ordinary removal, run the removal form of “The worktree process scan” in
   `dv:director-mode` from another checkout. The scan can inspect the current user’s processes.
   If another account might still be using the checkout and its processes cannot be verified,
   keep the checkout. If `cleanup_merged_branch` can remove the worktree, run this scan before
@@ -76,8 +76,8 @@ checks above still apply before Force. It works from inside that worktree, so a 
 merged its own PR cleans up before the Force delete closes it (VIL-414); source the
 worktree's own copy of the function, since the main checkout may not be pulled yet.
 
-**In a repo with no submodules, detach the Orca worktree before running the cleanup from
-another checkout.** There `cleanup_merged_branch` removes a linked worktree on the PR's branch,
+**On the ordinary path in a repo with no submodules, detach the Orca worktree before
+running the cleanup from another checkout.** There `cleanup_merged_branch` removes a linked worktree on the PR's branch,
 so run from the main checkout it deletes the directory an Orca session is still working in.
 Run `git -C <worktree> switch --detach` first, which detaches at the worktree's own HEAD and
 changes no files: the function then finds no worktree on the branch and deletes only the branch
@@ -143,8 +143,14 @@ checks run from another checkout.
    detach the worktree or alter the branch until removal is confirmed. Then apply the
    existing independent, conditional branch gates in [After the merge](../agents/code-review.md#after-the-merge-delete-the-branch)
    or [Leftover local branch](../agents/code-review.md#leftover-local-branch-delete-without-asking),
-   as applicable. Reconcile the observed branch with the saved identity and tip. A moved
-   branch, a branch in use elsewhere, or a branch that fails those gates stays.
+   as applicable. Reconcile the branch with the saved ref and tip. For merged-PR cleanup,
+   verify the merged PR's head branch is that exact ref. From the main checkout, inspect
+   the complete `git worktree list --porcelain` for that branch, including the primary
+   checkout, and check rebase and bisect state as in the leftover-branch procedure.
+   Verify no worktree uses the branch and exclude a new checkout of it through cleanup.
+   The merged-branch helper can act on every worktree on the branch. If the branch moved,
+   any worktree uses it, or any check or exclusion is unverifiable, keep the branch
+   and leave the helper unrun.
 
 If any prerequisite is missing, changed or ambiguous, keep the checkout and record the
 failed check for its Director. Recheck it at the next relevant lifecycle event, such as

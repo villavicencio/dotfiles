@@ -81,10 +81,11 @@ orca.yaml   Orca's setup script for each new worktree: checks out the dotbot sub
             copies the files .worktreeinclude names. Never ./install from a worktree (the
             live links would point into it and dangle when it's removed). Removing an Orca
             worktree takes Force delete (git refuses one with a submodule checked out); there
-            is deliberately no archive script. After a merge, run cleanup_merged_branch first:
-            it deletes the branch and detaches the worktree, since Orca never deletes a
-            squash-merged branch. Never `git submodule deinit` in a worktree (it
-            unregisters dotbot in the shared .git/config). Details: docs/reference/orca-worktrees.md
+            is deliberately no archive script. Follow docs/reference/orca-worktrees.md for
+            cleanup order. After a merge, cleanup_merged_branch normally runs first. Under
+            "Removing a finished ordinary Manager's worktree", the Director confirms Orca
+            removal before Git cleanup. Never `git submodule deinit` in a worktree (it
+            unregisters dotbot in the shared .git/config).
 .worktreeinclude  gitignored files copied into new worktrees (claude --worktree, wt new, orca.yaml)
 windows/    Windows layer, applied by install.ps1 (repo root): packages.json (winget),
             gitconfig (overrides chained after git/gitconfig), powershell/profile.ps1,

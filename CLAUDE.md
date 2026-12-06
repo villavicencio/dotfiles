@@ -45,7 +45,7 @@ Each line is a rule; the file in parentheses has the why, the history and the ex
 - The auto-mode classifier also blocks secret-store writes, credential materialization and unattended-agent instructions; hand those to David.
 
 **Repo mechanics**
-- Never `./install` from a worktree, never launch nvim there, never `git submodule deinit` there. Removing an Orca worktree takes the cleanup and then Force delete (`docs/reference/orca-worktrees.md`).
+- Never `./install` from a worktree, never launch nvim there, never `git submodule deinit` there. After a merge, the usual Orca worktree order is Git cleanup then Force delete. The [finished ordinary Manager exception](docs/reference/orca-worktrees.md#removing-a-finished-ordinary-managers-worktree) requires the Director to confirm Orca removal before Git cleanup.
 - The main checkout is what this Mac runs: zsh, nvim, tmux and the Claude statusline are linked into it. Branch work that changes them goes in a worktree (`wt new`), not a branch checked out in the main checkout, or it's live before review (#256, 2026-10-28).
 - No heredocs in `bin/dot`; its Python lives in `bin/lib/*.py` (`docs/reference/tooling.md`).
 - Desktop Commander's remote device runs as a LaunchAgent (`helpers/install_desktop_commander_remote.sh`, personal Mac only). Never run `npx … remote` by hand while it's loaded: two copies can revoke the shared sign-in (`docs/reference/tooling.md`).
