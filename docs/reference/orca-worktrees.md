@@ -65,7 +65,9 @@ W=$(orca worktree show --worktree "name:<display name>" --json | jq -r .result.w
   otherwise (`orca worktree rm --help`). Older hosts keep their old policy, which deleted a
   branch Orca could prove merged without the flag.
 
-**After a merge, run the cleanup before Force delete.** This repo squash-merges, so Orca can
+**After a merge, normally run the cleanup before Force delete.** The [Director exception
+below](#removing-a-finished-ordinary-managers-worktree) changes this order only while the
+matched ordinary Manager is alive. This repo squash-merges, so Orca can
 never prove the branch merged, and Force delete leaves it locally and on origin.
 `cleanup_merged_branch <pr> master` (`docs/agents/code-review.md`, "After the merge") deletes
 it in both places. git can't remove a worktree with a submodule, so the function detaches it
@@ -80,6 +82,82 @@ so run from the main checkout it deletes the directory an Orca session is still 
 Run `git -C <worktree> switch --detach` first, which detaches at the worktree's own HEAD and
 changes no files: the function then finds no worktree on the branch and deletes only the branch
 (skills, VIL-843 closeout, 2026-11-19).
+
+### Removing a finished ordinary Manager's worktree
+
+The global Git rule gives the owning Director one exception to the removal-form process
+scan. It covers one verified, closed-out ordinary Manager chat in its own finished Orca
+worktree. Supervised workers follow their dispatch lifecycle. Every other removal still
+requires the removal-form scan with no session or process using the worktree. The following
+checks run from another checkout.
+
+1. **Match the exact worktree and chat.** Resolve the execution host, Orca worktree instance
+   identity and canonical checkout path. Match them to Git's registered linked worktree and
+   to the Manager's closeout. Confirm that it is neither the main checkout nor a folder
+   workspace. Read the host-scoped Orca chat and terminal inventories for that instance.
+   Require complete results, exactly the closeout's ordinary Manager session ID, and no
+   other chat or terminal, including Setup. Use the process identity and worktree evidence
+   from [Launching an agent in a worktree](#launching-an-agent-in-a-worktree). If reading
+   `ORCA_AGENT_SESSION_ID` from a process, reveal only that field.
+2. **Verify closeout and transcript independently.** Rerun `dv:director-mode`'s safe-closeout
+   recheck against the acknowledged note, including current ticket and PR disposition,
+   branch and HEAD, and the handoff check. Verify the Manager went idle after the Director's
+   acknowledgement. Confirm there is no outstanding turn, queued
+   input, dispatch, child work, pending prompt or owed reply. An Orca state of `done` alone
+   establishes none of this. Verify the transcript for the exact session through closeout is
+   readable independently of the live chat. Retain or verify a readable copy outside the
+   checkout, at a location that survives removal and remains accessible to the Director.
+   Check it for activity since closeout. Record its location in the Director's evidence
+   without exposing transcript contents.
+3. **Account for every process using the checkout.** Use the existing worktree process
+   scan to inventory worktree users and verify the live Manager's process tree against its
+   Orca session ID. The only
+   allowed worktree users are the matched Manager process and its individually identified,
+   session-owned Orca provider wrappers. Prove the process IDs, parentage and ownership,
+   including wrappers above the Manager in the tree. A process name or descendant
+   relationship alone proves neither wrapper identity nor ownership. With the Manager PID
+   as the scan target, a wrapper above it can appear as `OTHER`. Only the individual
+   identity and ownership check can account for that row. Hold on any remaining `OTHER`
+   row, unknown child, unreadable or missing process, incomplete scan, or host or account
+   whose worktree use cannot be ruled out.
+4. **Verify the data before Force.** Apply the worktree inventory above and closeout's Git
+   checks to the exact target. Account for tracked, untracked and ignored content, stashes,
+   HEAD, commits and reflogs, including worktree-local history. Inspect initialized
+   submodules and other nested repositories for their own files, refs, stashes, reflogs and
+   local objects. Keep the checkout if the removal would lose unique data or if any
+   preservation claim cannot be verified. Use the current origin default branch or verified
+   merged PR as the existing procedures require. Record branch and tip before removal.
+5. **Exclude resumes and recheck immediately before removing.** Require evidence that
+   resumes, queued work and custody changes are excluded from the final check through the
+   removal. An idle snapshot or a second list read alone leaves this race open. Under that
+   exclusion, recheck host, instance, path, session and process identity, no pending work,
+   and Git state. Hold if the exclusion cannot be established or any evidence changed.
+6. **Remove through Orca before any Git cleanup.** On the verified execution host, use
+   `orca worktree rm --worktree "identity:<identity key>" --force --json` with the exact
+   identity from Orca's read-back. Require the host's CLI to support that selector and to
+   keep the branch. Omit `--delete-branch` and archive hooks. Confirm completion by checking
+   that the exact Orca worktree registration, Git registration, directory and matched
+   processes are gone and that the transcript remains readable. A pending or ambiguous
+   receipt stops cleanup until the Director reconciles the live state. While the Manager
+   lives, this is the only permitted removal route. Defer any Git helper that can remove or
+   detach the worktree or alter the branch until removal is confirmed. Then apply the
+   existing independent, conditional branch gates in [After the merge](../agents/code-review.md#after-the-merge-delete-the-branch)
+   or [Leftover local branch](../agents/code-review.md#leftover-local-branch-delete-without-asking),
+   as applicable. Reconcile the observed branch with the saved identity and tip. A moved
+   branch, a branch in use elsewhere, or a branch that fails those gates stays.
+
+If any prerequisite is missing, changed or ambiguous, keep the checkout and record the
+failed check for its Director. Recheck it at the next relevant lifecycle event, such as
+new closeout evidence, a custody change or the session ending. If the Manager has already
+ended, use the ordinary removal procedure. Routine tab closure stays with the Director.
+Neither an eligible cleanup nor a hold calls for an owner click, a screen fallback or a
+routine confirmation.
+
+The [scratch probe](https://linear.app/villavicencio/issue/VIL-1503#comment-8f14cebd) observed
+the matched Manager and its wrappers exit and the tab disappear. It left transcript
+retention and exclusion of concurrent resumes to be verified before using the exception.
+
+### Other cleanup notes
 
 **`gh pr close --delete-branch` while a worktree has the branch checked out closes the PR and
 leaves the branch on origin.** For a PR from a branch in this repo (not a fork), delete it only
