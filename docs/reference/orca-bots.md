@@ -236,6 +236,31 @@ Agent logins must be on the server.
 
 hal's `hal-svc` runtime is a managed headless server (`~/.orca-remote/orcad-<build>`). `orca status --json` reports `remoteUpdateSupport.installMode: unsupported-headless-serve`, so it doesn't update itself. On 2026-11-25, updating the Orca app on the Mac copied the new build to hal (1.4.277, `orcad-0.1.0+7aef96f6a2a4`) without switching to it: `~/.orca-remote/orcad-active.json` still named the old build. The switch happened only when the `hal-svc` server restarted (17:12 PT), and the open chats came back by themselves. Check with `orca --version` on hal, and read `active` and `activeAppVersion` in `orcad-active.json`.
 
+## `orca computer`
+
+**Ordinary worktree chats.** The read-only probe on 2026-12-05 and the live
+probe on 2026-12-06 (UTC) used Orca 1.4.291 on the MacBook and 1.4.287 on
+hal. In the Mac app, the sidebar worktree row showed the folder name, and
+the Manager chat title appeared on its tab. Collapsing Projects hid the
+worktree rows. In the live probe, opening the worktree marked its row
+`(selected)`. Pressing the tab cleared that row marker. The tab itself
+showed no active marker before or after the press, the focused element stayed
+on the chat's message box, and the window title stayed “Orca.”
+
+Compare the accessibility snapshot before and after an action. In the live
+probe, an accessibility press with an unverified receipt
+(`accessibility_action_unasserted`) and an unverified foreground synthetic
+click both took effect. A background synthetic click had no effect. The
+foreground synthetic click reset the Mac's `HIDIdleTime`. The tested
+accessibility press left it alone. Sample idle time before sending input
+when the distinction matters. Element indices belong to the snapshot session
+and can change between snapshots. Use the index and session from the latest
+snapshot together.
+
+[Read-only probe retro](https://linear.app/villavicencio/issue/VIL-1503#comment-4984abd3)
+· [Live probe](https://linear.app/villavicencio/issue/VIL-1503#comment-8f14cebd)
+· [Live probe retro](https://linear.app/villavicencio/issue/VIL-1503#comment-2e3f4bdf)
+
 ## Import
 
 **+** → **New bot** → **Import from another app…**:
