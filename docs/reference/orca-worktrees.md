@@ -144,6 +144,29 @@ This only hides them from the sidebar; the worktrees stay on disk.
   - `worker-start` picks chat or terminal from the "new agent tabs" setting and has no flag to override it.
   - A chat handed a task with `--terminal orca_session_id:<id>` is recorded as external (mode terminal, ownership external). `worker-release` then always returns `retained`, so Orca never closes that chat.
 
+**Identifying an ordinary Manager chat on hal.** In the 2026-12-05 read-only
+and 2026-12-06 live probes (UTC, Orca 1.4.287 on hal), the Manager's
+`claude` process had an `ORCA_AGENT_SESSION_ID` matching its chat ID in Orca.
+Read only that named variable from the identified process. A receipt may
+show `ORCA_AGENT_SESSION_ID=<chat-id>` alone from the process environment.
+Keep the rest of the environment out of the receipt and transcript.
+`orca agent list --worktree path:<dir> --json` returns the entries under
+`result.agents`. Check `result.truncated` for completeness and
+`result.hostScope` for which hosts the response covers before using the
+list to account for sessions. A chat listed as `done` can still have live
+processes.
+
+**Scratch removal observation.** In the 2026-12-06 live probe (UTC), Orca
+1.4.287 on hal removed a disposable worktree with one finished Manager
+chat via `orca worktree rm --worktree path:<scratch-dir> --force`. Its
+`claude` process and both
+`orca-provider-exec` processes exited, and its tab disappeared from the
+MacBook app (Orca 1.4.291). For authorization and prerequisites, follow the
+[global Git worktree-removal rules](../../codex/AGENTS.md#git).
+[Read-only probe retro](https://linear.app/villavicencio/issue/VIL-1503#comment-4984abd3)
+· [Live probe](https://linear.app/villavicencio/issue/VIL-1503#comment-8f14cebd)
+· [Live probe retro](https://linear.app/villavicencio/issue/VIL-1503#comment-2e3f4bdf)
+
 ## Orca stops idle chats after 30 minutes
 
 Read from orcad `0.1.0+4a78f382ffff` (Orca 1.4.287) `orcad-server.js` and its log on hal,
