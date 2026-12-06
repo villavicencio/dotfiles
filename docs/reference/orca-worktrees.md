@@ -158,7 +158,8 @@ processes.
 
 **Scratch removal observation.** In the 2026-12-06 live probe (UTC), Orca
 1.4.287 on hal removed a disposable worktree with one finished Manager
-chat via `orca worktree rm --force`. Its `claude` process and both
+chat via `orca worktree rm --worktree path:<scratch-dir> --force`. Its
+`claude` process and both
 `orca-provider-exec` processes exited, and its tab disappeared from the
 MacBook app (Orca 1.4.291). For authorization and prerequisites, follow the
 [global Git worktree-removal rules](../../codex/AGENTS.md#git).
