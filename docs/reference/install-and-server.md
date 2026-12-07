@@ -164,6 +164,14 @@ include a 35B caller in the trial. See [Hermes commands](hermes-commands.md).
   Executing the extracted preflight function against mock responses passed
   five cases. The exact ID passed. A publisher-qualified ID alone, a 35B-only
   catalog, an empty catalog, and a transport error all failed the gate.
+- **Planned transition to JIT.** In the approved trial window, David pauses
+  new 27B requests and waits for active requests to finish. If 27B is still
+  pinned, use `lms ps` to identify its exact loaded instance and confirm the
+  targeted argument with the installed `lms unload --help`. Unload that
+  instance with `lms unload <27B-key>` using the verified key. Confirm in
+  `lms ps` that 27B is absent and 35B is still pinned at context 262144
+  before allowing the discovery and cold-load checks.
+  [LM Studio CLI unload reference](https://lmstudio.ai/docs/cli/local-models/load#unload-models).
 - **Planned discovery and pilot check.** With `lms ps` showing 35B at context
   262144 and 27B unloaded, capture the IDs from the authorized pilot's
   `/v1/models` response and run its ordinary preflight. Check that the exact
