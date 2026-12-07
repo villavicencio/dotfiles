@@ -97,6 +97,128 @@ Verify with `ci/server-profile-checks.sh static` locally. CI's `macos-server` jo
 profile in a simulated hal home and checks the pre-existing files, the shell chain, git, and
 that no LaunchAgent was added. It also checks that a second run changes nothing.
 
+### Proposed LM Studio residency trial (VIL-539)
+
+This is the proposed trial for the residency part of
+[VIL-539](https://linear.app/villavicencio/issue/VIL-539). David operates
+production LM Studio.
+
+#### Startup change and prerequisites
+
+The November 24 ticket evidence shows that `dev.hal.lmstudio` runs
+`~/bin/lms-up.sh` at login and the script pins both models with parallelism 2.
+The observed loaded contexts were 262144 for `qwen3.6-35b-a3b` and 233984 for
+`qwen3.8-27b`. Preserve those effective contexts, model identities, and
+parallelism through startup, cold load, and rollback. The old script's
+`-c 131072` argument did not match the observed MLX contexts, so the argument
+alone cannot verify the effective settings.
+
+Prefer tracking the current startup script first under
+[VIL-1065](https://linear.app/villavicencio/issue/VIL-1065). Then remove only the
+27B boot load from the reviewed tracked script, preserving the 35B pin and its
+startup path. As checked December 6 PT, VIL-1065 was Todo, its notes allowed
+either ordering, and dotfiles default head `412da20` had no tracked startup
+script or matching templates. The GitHub search for VIL-1065 returned no PR.
+Infrastructure needs to confirm the order and point to the reviewed baseline
+before a startup-script diff can be prepared. A residency-first order needs
+an owner-supplied, sanitized baseline and explicit custody of the reviewed
+diff for later tracking.
+
+The candidate is native just-in-time (JIT) loading with inactivity auto-unload.
+A December 6 PT operator receipt for LM Studio 0.4.25+1 and CLI build
+`69d945a` recorded JIT enabled, the 3600-second JIT idle TTL enabled, and
+previous JIT model eviction enabled. Both explicit loads were idle at
+parallelism 2 with the contexts above and no TTL. Use the existing 3600-second
+setting for the trial. Check whether existing auto-eviction affects other JIT
+callers during model switches. Confirm the MLX runtime, downloaded 27B artifact
+and effective load defaults, and capture the 27B boot load and exact rollback
+invocation before deployment. The receipt covers configuration and CLI help.
+The live checks below establish model admission, context, expiry and rollback.
+
+The vendor documents catalog visibility for downloaded models with JIT enabled,
+idle expiry for JIT instances, and auto-eviction scoped to JIT instances.
+The pinned 35B model uses the existing explicit load path. A CLI load with an
+idle TTL would still load 27B immediately, so it cannot implement on-demand
+startup. The vendor's request-level TTL examples cover OpenAI-compatible and
+LM Studio REST requests. Use the existing server default as the candidate for
+the pilot's Anthropic-compatible path and verify that path on the installed
+runtime.
+Sources checked 2026-12-07 01:31 UTC (December 6 PT).
+[JIT and model listing](https://lmstudio.ai/docs/developer/core/headless),
+[Idle TTL and Auto-Evict](https://lmstudio.ai/docs/developer/core/ttl-and-auto-evict),
+[Server settings](https://lmstudio.ai/docs/developer/core/server/settings),
+[Anthropic Messages](https://lmstudio.ai/docs/developer/anthropic-compat/messages).
+
+#### Caller evidence and trial checks
+
+Atlas and Axiom use 35B according to the November ticket evidence. Hermes
+delegation and the pilot use 27B. Syd's local configuration example also names
+27B. Check the configured Syd and delegation routes alongside the pilot, and
+include a 35B caller in the trial. See [Hermes commands](hermes-commands.md).
+
+- **Checked offline.** At hal-pilot default revision
+  `3c3b8ed82f78766b019f02ae9d0713ec105c8ae0`, `runner.py` gates on an exact
+  `qwen3.8-27b` entry from `GET /v1/models`. The worker uses the
+  Anthropic-compatible route and retains a 196608-token context cap,
+  32000-token output cap, disabled auto-compaction, and a 30-minute API timeout.
+  Executing the extracted preflight function against mock responses passed
+  five cases. The exact ID passed. A publisher-qualified ID alone, a 35B-only
+  catalog, an empty catalog, and a transport error all failed the gate.
+- **Planned transition to JIT.** In the approved trial window, David pauses
+  new 27B requests and waits for active requests to finish. If 27B is still
+  pinned, use `lms ps` to identify its exact loaded instance and confirm the
+  targeted argument with the installed `lms unload --help`. Unload that
+  instance with `lms unload <27B-key>` using the verified key. Confirm in
+  `lms ps` that 27B is absent and 35B is still pinned at context 262144
+  before allowing the discovery and cold-load checks.
+  [LM Studio CLI unload reference](https://lmstudio.ai/docs/cli/local-models/load#unload-models).
+- **Planned discovery and pilot check.** With `lms ps` showing 35B at context
+  262144 and 27B unloaded, capture the IDs from the authorized pilot's
+  `/v1/models` response and run its ordinary preflight. Check that the exact
+  27B ID is present and that discovery leaves it unloaded. Then run a bounded
+  pilot-path smoke that cold-loads the same ID via Anthropic Messages and
+  completes a representative tool-use turn without any fallback. Verify 27B
+  loaded at context 233984 and parallelism 2 and 35B stayed available. An ID
+  mismatch or a caller failure blocks rollout. If a pilot change is required,
+  route it as a separate hal-pilot ticket.
+- **Planned timing and expiry.** Record request start, model-load duration
+  from runtime logs if available, first token, end of request, and first
+  observation of unload. Report any unavailable timing separately and compare
+  cold with warm time to first token on the same short workload. Prove a
+  request before expiry renews the idle window and that a request in progress
+  is allowed to finish. Leave 27B idle through expiry, verify it disappears
+  from `lms ps` while the pilot can still discover it, then repeat one cold
+  request. Record repeated cold starts and timeout/retry behavior before
+  proposing a shorter or longer TTL. Actual cold-start time is pending.
+- **Planned 24-hour evidence.** During normal pilot and agent use, capture a
+  baseline and hourly samples through hour 24 with PT or UTC timestamps.
+  Include swap used from `sysctl vm.swapusage`, wired bytes from `vm_stat`
+  (using its reported page size), compressor stored and occupied bytes and
+  their ratio, and `lms ps` model size, context, TTL, and residency. Record
+  35B first-token latency at baseline and during ordinary use, 27B cold and
+  warm timing, and missed samples or workload interruptions. Compare end
+  swap to start (end must be no higher) and check every wired-memory sample
+  against the resident 35B size from `lms ps`. Report misses against the
+  ticket's criteria with their timestamps.
+
+[VIL-1116](https://linear.app/villavicencio/issue/VIL-1116) remains Backlog.
+Its future shared pilot/bench lock and before/after residency restoration are
+separate work. Coordinate the trial away from bench activity. A future bench
+restore should preserve the boot pin and on-demand policy, including the
+prior 27B residency and expiry behavior.
+
+#### 27B-only rollback
+
+On failure to discover, cold-load, preserve context, serve callers, or expire
+as planned, David stops the trial and waits for 27B requests to drain. Restore
+the captured 27B entry for the next login and restore only the 27B instance
+using the captured artifact and original pinned load options. If a JIT instance
+is still loaded, identify and replace only that instance with the pinned 27B
+instance. Verify its exact API ID, context 233984, parallelism 2, no TTL,
+pilot preflight, and a short pilot-path request. Check 35B remains pinned at
+context 262144 and reachable through its normal route. This rollback uses the
+existing running LM Studio server and does not rerun the startup script.
+
 ### Reaching hal as `hal` (VIL-700)
 
 `hal` is the service account Atlas, Axiom, LM Studio and MergeWren run in. Treat it as
