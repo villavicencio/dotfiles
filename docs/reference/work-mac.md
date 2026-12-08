@@ -7,14 +7,19 @@ for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
 
 1. Clone this repo (recommended: `~/Projects/Personal/dotfiles`)
 2. Verify architecture: `uname -m` must print `arm64` (check iTerm2 is not set to "Open using Rosetta")
-3. Run `./install`
-4. Clear stale completions: `rm ~/.zcompdump && exec zsh`
-5. Create `~/.gitconfig.local`:
+3. Set the local origin before installing, so the work-only Maccy cask is selected:
+   ```bash
+   git remote set-url origin git@github-work:villavicencio/dotfiles.git
+   ```
+   The `github-work` alias avoids Tailscale MagicDNS routing GitHub SSH through the home Mac.
+4. Run `./install`
+5. Clear stale completions: `rm ~/.zcompdump && exec zsh`
+6. Create `~/.gitconfig.local`:
    ```ini
    [user]
        email = <your-work-email>
    ```
-6. Create `~/env.sh` with required corporate Vertex AI overrides:
+7. Create `~/env.sh` with required corporate Vertex AI overrides:
    ```bash
    export CLOUDSDK_PYTHON=/usr/bin/python3
    export GOOGLE_APPLICATION_CREDENTIALS=~/Downloads/<service-account-key>.json
@@ -24,11 +29,6 @@ for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
    ```
    Note: `CLOUDSDK_PYTHON` is required because the corporate proxy's SSL interception
    breaks Homebrew Python. System Python (`/usr/bin/python3`) trusts corporate CA certs via Keychain.
-7. Switch the git remote to use the `github-work` SSH alias:
-   ```bash
-   git remote set-url origin git@github-work:villavicencio/dotfiles.git
-   ```
-   This avoids Tailscale MagicDNS routing GitHub SSH through the home Mac.
 8. Add GitHub domains to `/etc/hosts` (Tailscale MagicDNS intercepts DNS):
    ```
    140.82.114.4    github.com

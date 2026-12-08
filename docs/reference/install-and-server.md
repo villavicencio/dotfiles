@@ -34,8 +34,9 @@ How it differs from a desk Mac:
   this repo (`dotbot/src/dotbot/plugins/clean.py`, v1.24.1). hal also carries dangling links
   copied from the VPS, such as `~/personal`, and a first install has nothing to clean, so
   `clean` doesn't run there at all.
-- **Packages:** `brew/Brewfile.server`, formulae only plus two CLI-only casks (`vercel`, which
-  Homebrew moved out of core, and `1password-cli`; CI allows exactly those). An old `vercel`/`vercel-cli` formula
+- **Packages:** `brew/Brewfile.server`, formulae plus `raycast` and two CLI-only casks (`vercel`, which
+  Homebrew moved out of core, and `1password-cli`; CI allows exactly those three). Raycast uses
+  `~/Applications` on the server because the service account cannot write `/Applications`. An old `vercel`/`vercel-cli` formula
   blocks that cask, so `helpers/migrate_vercel_cask.sh` swaps it first, on both profiles.
   On the desk profile, `helpers/migrate_tldr_tlrc.sh` likewise runs first: it unlinks the
   disabled `tldr` formula, links or installs `tlrc`, and only then uninstalls `tldr`

@@ -347,7 +347,7 @@ without running it. Details: "System tweaks" in `docs/reference/windows.md`.
 standard account `hal` (no sudo; it owns Homebrew at `/opt/homebrew`), and `--dry-run`
 previews it. In short:
 - `base.yaml` runs with `--except clean`, then `server.yaml` runs in place of `darwin.yaml`.
-- Packages come from `brew/Brewfile.server` (formulae plus allowlisted CLI-only casks), with
+- Packages come from `brew/Brewfile.server` (formulae plus allowlisted casks (vercel, 1password-cli and raycast)), with
   no upgrades and no Homebrew bootstrap.
 - No chsh, nvm/node/uv/Claude Code installers, Claude settings, `~/.claude` links, iTerm
   profile or nvim config.

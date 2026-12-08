@@ -46,9 +46,8 @@ REQUIRED="starship zoxide atuin fzf eza bat git-delta neovim
 coreutils gnu-sed grep findutils gawk jq ripgrep fd tmux git gh gitleaks
 node uv syncthing util-linux tree wget curl pre-commit"
 
-# The only casks Brewfile.server may name, and the server install may add: CLI
-# tools that install a binary and nothing else (no app, no sudo). An ERE alternation.
-ALLOWED_CASKS_RE='vercel|1password-cli'
+# The only casks Brewfile.server may name and the server install may add.
+ALLOWED_CASKS_RE='vercel|1password-cli|raycast'
 
 # Must never appear: the container runtime is installed out of band, and the
 # rest is desk-only.
@@ -66,7 +65,7 @@ cmd_static() {
   # of its own (a trailing comment is fine), so nothing can ride along after it.
   local other
   other="$(grep -nE '^[[:space:]]*(cask|mas|vscode|whalebrew|tap|go|cargo|uv)[[:space:]]' "$BREWFILE" |
-    grep -vE "^[0-9]+:[[:space:]]*cask[[:space:]]+\"($ALLOWED_CASKS_RE)\"[[:space:]]*(#.*)?$" || true)"
+    grep -vE "^[0-9]+:[[:space:]]*cask[[:space:]]+\"(vercel|1password-cli)\"[[:space:]]*(#.*)?$|^[0-9]+:[[:space:]]*cask[[:space:]]+\"raycast\", args: \{ appdir: \"~/Applications\" \}[[:space:]]*(#.*)?$" || true)"
   if [ -z "$other" ]; then ok "Brewfile.server has formulae only (plus allowed casks)"; else err "non-formula entries in Brewfile.server: $other"; fi
   # Any entry kind, not just brew: comments may mention it, entries may not.
   sed -nE 's/^[[:space:]]*[a-z]+[[:space:]]+"([^"]+)".*/\1/p' "$BREWFILE" | grep -qxF docker-desktop \
@@ -236,7 +235,7 @@ cmd_post() {
   expect "git platform overlay link" "$REPO/git/gitconfig.server" "$(link_target "$HOME/.config/git/gitconfig.platform")"
   expect "codex AGENTS.md link" "$REPO/codex/AGENTS.md" "$(link_target "$HOME/.codex/AGENTS.md")"
 
-  # Packages: everything in Brewfile.server present, and no cask added.
+  # Packages: everything in Brewfile.server present, and no cask beyond the allowlist added.
   if brew bundle check --no-upgrade --file="$BREWFILE" >/dev/null 2>&1; then ok "brew bundle check: Brewfile.server satisfied"
   else brew bundle check --no-upgrade --verbose --file="$BREWFILE" || true; err "Brewfile.server not satisfied"; fi
   local added
