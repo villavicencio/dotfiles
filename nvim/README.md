@@ -25,7 +25,10 @@ linked as a whole directory to `~/.config/nvim` by Dotbot (see `dotbot-conf/base
 - **Customizations** (everything else is NvChad defaults): `lua/chadrc.lua` sets the `onedark`
   theme; `lua/mappings.lua` adds `;`→`:` and `jk`→`<ESC>`; `lua/configs/conform.lua` runs
   `stylua` on Lua; `lua/configs/lspconfig.lua` enables the `html` + `cssls` language servers
-  on top of NvChad's `lua_ls`.
+  on top of NvChad's `lua_ls`; `lua/plugins/init.lua` takes `cmp-async-path` from
+  `github.com/FelipeLema/cmp-async-path` instead of NvChad's `codeberg.org` URL, which a
+  corporate proxy blocks. That GitHub repo is archived (last push 2024-02-02), so the pin is
+  its `main` tip and gets no upstream fixes after that date.
 - **External tools the config uses:** `git`, `curl`, `tar`, and `ripgrep` (Telescope
   live-grep) are installed on every platform. `lua-language-server` comes from the Brewfile
   on macOS and from winget on Windows; on Linux, use `:MasonInstall lua-language-server`.
