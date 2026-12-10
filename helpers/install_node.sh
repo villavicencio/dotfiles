@@ -16,27 +16,47 @@ fi
 
 . $NVM_DIR/nvm.sh
 
-current_version=$(nvm current)
+# The version global packages are migrated from: the one active before this
+# run. `nvm current` says `system` whenever the first `node` on PATH is outside
+# $NVM_DIR, and that includes ~/.local/bin/node, the symlink this script makes
+# into an nvm tree (zshenv puts ~/.local/bin ahead of nvm's bin). So ask that
+# node where its binary really is, and name the nvm version when it is one.
+previous_version=$(nvm current)
+if [ "$previous_version" = "system" ]; then
+  nvm_versions_dir="$(cd "$NVM_DIR" && pwd -P)/versions/node"
+  node_exec=$(node -p 'process.execPath' 2>/dev/null || true)
+  case "$node_exec" in
+    "$nvm_versions_dir"/v*/bin/node)
+      previous_version=${node_exec#"$nvm_versions_dir"/}
+      previous_version=${previous_version%%/*}
+      ;;
+  esac
+fi
 
 nvm install $NODE_VERSION
-nvm alias default $NODE_VERSION
+target_version=$(nvm version "$NODE_VERSION")
 
-# Migrate global packages only from a different, previously active version.
-# When node was already at the pinned version, `nvm install` just re-activates
-# it, and `nvm reinstall-packages` then refuses to copy from the active version
-# ("Can not reinstall packages from the current version of node", exit 2),
-# which failed the whole step under `set -e`. `none` (no node before this run)
-# has nothing to migrate either. The comparison is nvm's own: the version
-# active before the install against the one active after it. Both read
-# `system` when ~/.local/bin/node (the symlink made below) is ahead of nvm's
-# bin on PATH, and nvm refuses that the same way, so compare what `nvm current`
-# reports instead of resolving $NODE_VERSION.
-active_version=$(nvm current)
-if [ "$current_version" = "none" ] || [ "$current_version" = "$active_version" ]; then
-  echo "no global packages to migrate (node before: $current_version, now: $active_version)"
+# Put the pinned tree first on PATH, ahead of ~/.local/bin, whose symlinks still
+# point at the previous version until the end of this script. Every npm call
+# below then installs into the pinned version, and `nvm current` reports it.
+export PATH="$NVM_DIR/versions/node/$target_version/bin:$PATH"
+hash -r
+
+# Migrate global packages only when a different version was active before.
+# `nvm reinstall-packages` refuses to copy from the active version ("Can not
+# reinstall packages from the current version of node", exit 2), which failed
+# this step under `set -e` on every re-run with node already at the pin.
+# `none` (no node before this run) has nothing to migrate either.
+if [ "$previous_version" = "none" ] || [ "$previous_version" = "$target_version" ]; then
+  echo "no global packages to migrate (node before: $previous_version, pinned: $target_version)"
 else
-  nvm reinstall-packages "$current_version"
+  nvm reinstall-packages "$previous_version"
 fi
+
+# Move the default alias only after the migration: nvm.sh activates the default
+# when it is sourced, so a run that fails above starts the next one on the
+# previous version again and repeats the migration instead of skipping it.
+nvm alias default $NODE_VERSION
 nvm install-latest-npm
 
 sed 's/#.*//' npm/npm-requirements.txt | xargs npm install -g
