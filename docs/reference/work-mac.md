@@ -38,11 +38,14 @@ for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
    The old line was there because the corporate proxy intercepts SSL and Homebrew Python
    does not trust its CA. Give gcloud the CA through its own config instead. The last command
    sets the active gcloud configuration only, so run it once per gcloud configuration you use
-   (with only the default configuration, that is once):
+   (with only the default configuration, that is once). The export goes to a `.new` file first, so a
+   failed export leaves an existing bundle and the gcloud setting as they were:
    ```bash
    mkdir -p ~/.config/ssl
-   security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain /Library/Keychains/System.keychain > ~/.config/ssl/combined-ca-bundle.pem
-   gcloud config set core/custom_ca_certs_file ~/.config/ssl/combined-ca-bundle.pem
+   security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain /Library/Keychains/System.keychain > ~/.config/ssl/combined-ca-bundle.pem.new \
+     && grep -q 'BEGIN CERTIFICATE' ~/.config/ssl/combined-ca-bundle.pem.new \
+     && mv ~/.config/ssl/combined-ca-bundle.pem.new ~/.config/ssl/combined-ca-bundle.pem \
+     && gcloud config set core/custom_ca_certs_file ~/.config/ssl/combined-ca-bundle.pem
    ```
    The bundle and the gcloud setting are machine-local; don't commit the bundle. Verified on
    the work Mac on 2026-12-10 (details:

@@ -75,17 +75,21 @@ context, but it honors its own `core/custom_ca_certs_file` setting.
 2. Build a CA bundle from the Keychain, which holds the corporate proxy's CA, and point
    gcloud at it. `gcloud config set` changes the active gcloud configuration only, so run
    the last command once per gcloud configuration you use (with only the default
-   configuration, that is once):
+   configuration, that is once). The export goes to a `.new` file first, so a failed export
+   leaves an existing bundle and the gcloud setting as they were:
 
 ```bash
 mkdir -p ~/.config/ssl
-security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain /Library/Keychains/System.keychain > ~/.config/ssl/combined-ca-bundle.pem
-gcloud config set core/custom_ca_certs_file ~/.config/ssl/combined-ca-bundle.pem
+security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain /Library/Keychains/System.keychain > ~/.config/ssl/combined-ca-bundle.pem.new \
+  && grep -q 'BEGIN CERTIFICATE' ~/.config/ssl/combined-ca-bundle.pem.new \
+  && mv ~/.config/ssl/combined-ca-bundle.pem.new ~/.config/ssl/combined-ca-bundle.pem \
+  && gcloud config set core/custom_ca_certs_file ~/.config/ssl/combined-ca-bundle.pem
 ```
 
 The bundle and the gcloud setting are machine-local; the bundle is not committed.
 
-Verified on the work Mac with gcloud SDK 581.0.0: gcloud loaded on a supported Python
+Verified on the work Mac with gcloud SDK 581.0.0, with the export written straight to the
+bundle path (the `.new` file and the checks before the move were added afterwards): gcloud loaded on a supported Python
 (with the `~/env.sh` line removed and no `CLOUDSDK_PYTHON` set, it picked `python3.14` from
 PATH), and a token call reached Google through the proxy. It came back with an
 application-level `invalid_grant`, not an SSL error, which shows the TLS chain was trusted.
@@ -213,12 +217,7 @@ Added to `zshenv` to auto-deduplicate PATH entries across shell restarts.
 ### Corporate SSL
 
 - Export corporate CA once and reference via `~/env.sh` (never in the repo)
-- For gcloud, use a Python it supports and set `core/custom_ca_certs_file` to a bundle built from the Keychain (see "What worked (2026-12-10)"):
-
-```bash
-security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain \
-  /Library/Keychains/System.keychain > ~/.config/ssl/combined-ca-bundle.pem
-```
+- For gcloud, use a Python it supports and set `core/custom_ca_certs_file` to a bundle built from the Keychain (the commands are under "What worked (2026-12-10)")
 
 ### Cross-Machine Layered Config
 
