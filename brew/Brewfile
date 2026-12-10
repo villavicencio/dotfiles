@@ -167,4 +167,8 @@ work_origin = IO.popen(
 cask "maccy" if work_origin == "git@github-work:villavicencio/dotfiles.git"
 cask "raycast"              # launcher
 cask "pearcleaner"          # app uninstaller
-cask "shottr"               # screenshot tool
+# Screenshot tool. Skipped on the work Mac: its web proxy (Zscaler DLP) blocks
+# shottr.cc, so the cask can never download or upgrade there and the 403 aborts
+# `brew bundle`. The Shottr already installed there (1.9.1) stays; this only
+# stops brew bundle from trying.
+cask "shottr" unless work_origin == "git@github-work:villavicencio/dotfiles.git"
