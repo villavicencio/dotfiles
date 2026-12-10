@@ -24,8 +24,9 @@ nvm alias default $NODE_VERSION
 # With node already at the pinned version there is nothing to copy, and nvm
 # refuses to copy from the active version ("Can not reinstall packages from
 # the current version of node", exit 2), which failed this step on re-runs.
-if [ "$current_version" != "$(nvm version "$NODE_VERSION")" ]; then
-  nvm reinstall-packages $current_version
+target_version=$(nvm version "$NODE_VERSION")
+if [ "$current_version" != "$target_version" ]; then
+  nvm reinstall-packages "$current_version"
 fi
 nvm install-latest-npm
 
