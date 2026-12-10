@@ -2,7 +2,7 @@
 # Assume "yes" to all prompts
 assume_yes = true
 # Don't ask to retry failed steps
-no_retry = true
+ask_retry = false
 # Cleanup after updating
 cleanup = true
 # Skip JetBrains IDEs (not installed) and system RubyGems (managed through RVM).
