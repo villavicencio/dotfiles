@@ -56,14 +56,35 @@ The corporate proxy/firewall intercepts HTTPS traffic using its own CA certifica
 ## Solution
 
 > **Update, 2026-12-10.** gcloud no longer runs on the system Python 3.9, so
-> `CLOUDSDK_PYTHON=/usr/bin/python3`, which this section used, now makes every gcloud call fail. `zsh/zshenv`
-> exports `CLOUDSDK_PYTHON` as the first of `python3.11` to `python3.14` on PATH when it is
-> unset. Remove the `/usr/bin/python3` line from `~/env.sh`, which is sourced later and
-> overrides it. The corporate CA problem this section worked around is not retested with a
-> Homebrew Python. On the work Mac, after removing the line, run
-> `unset CLOUDSDK_PYTHON && exec zsh` (a shell started from the old one inherits the old
-> value), then check one network call, such as `gcloud projects list`.
-> The steps below are kept as the record of what worked at the time.
+> `CLOUDSDK_PYTHON=/usr/bin/python3`, which this section used, now makes every gcloud call
+> fail. Use "What worked (2026-12-10)" below instead. The numbered steps are kept as the
+> record of what worked at the time.
+
+### What worked (2026-12-10)
+
+gcloud ignores `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` because it builds its own SSL
+context, but it honors its own `core/custom_ca_certs_file` setting.
+
+1. Run gcloud on a Python it supports (3.10 to 3.14). Remove the
+   `CLOUDSDK_PYTHON=/usr/bin/python3` line from `~/env.sh`, which is sourced after
+   `zsh/zshenv` and overrides it, then run `unset CLOUDSDK_PYTHON && exec zsh` (a shell
+   started from the old one inherits the old value). `zsh/zshenv` exports `CLOUDSDK_PYTHON`
+   as the first of `python3.11` to `python3.14` on PATH when it is unset.
+2. Build a CA bundle from the Keychain, which holds the corporate proxy's CA, and point
+   gcloud at it:
+
+```bash
+mkdir -p ~/.config/ssl
+security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain /Library/Keychains/System.keychain > ~/.config/ssl/combined-ca-bundle.pem
+gcloud config set core/custom_ca_certs_file ~/.config/ssl/combined-ca-bundle.pem
+```
+
+The bundle and the gcloud setting are machine-local; the bundle is not committed.
+
+Verified on the work Mac with gcloud SDK 581.0.0: gcloud loaded on a supported Python
+(with the `~/env.sh` line removed and no `CLOUDSDK_PYTHON` set, it picked `python3.14` from
+PATH), and a token call reached Google through the proxy. It came back with an
+application-level `invalid_grant`, not an SSL error, which shows the TLS chain was trusted.
 
 ### gcloud SDK Installation
 
@@ -116,6 +137,7 @@ claude
 | `curl https://sdk.cloud.google.com \| bash` | Bundled Python 3.13 doesn't trust corporate CA |
 | `brew install google-cloud-sdk` | Same SSL issue -- Homebrew Python |
 | `export REQUESTS_CA_BUNDLE=...` | gcloud SDK ignores this, uses own SSL context |
+| `export SSL_CERT_FILE=...` | Same: gcloud SDK ignores this, uses own SSL context |
 | `pip3 install certifi` | PEP 668 blocks system-wide pip installs |
 
 ### Related Fixes (Same Session)
@@ -187,8 +209,7 @@ Added to `zshenv` to auto-deduplicate PATH entries across shell restarts.
 ### Corporate SSL
 
 - Export corporate CA once and reference via `~/env.sh` (never in the repo)
-- Google Cloud tooling needs a Python that gcloud supports and that trusts the corporate CA; the system Python 3.9 met the second only (see the update under Solution)
-- Consider building a combined CA bundle:
+- For gcloud, use a Python it supports and set `core/custom_ca_certs_file` to a bundle built from the Keychain (see "What worked (2026-12-10)"):
 
 ```bash
 security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain \
