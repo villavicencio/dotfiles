@@ -32,8 +32,10 @@ for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
    picks (the first of `python3.11` to `python3.14` on PATH). The line was there because the
    corporate proxy's SSL interception broke Homebrew Python while the system Python trusted
    the corporate CA through the Keychain. Whether gcloud on a Homebrew Python gets through
-   the proxy has not been tested on the work Mac: check one network call, such as
-   `gcloud projects list`, after removing the line.
+   the proxy has not been tested on the work Mac. After removing the line, run
+   `unset CLOUDSDK_PYTHON && exec zsh` (a shell started from the old one inherits the old
+   value), confirm `echo $CLOUDSDK_PYTHON` no longer prints `/usr/bin/python3`, then check
+   one network call, such as `gcloud projects list`.
 8. Add GitHub domains to `/etc/hosts` (Tailscale MagicDNS intercepts DNS):
    ```
    140.82.114.4    github.com

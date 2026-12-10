@@ -56,22 +56,22 @@ The corporate proxy/firewall intercepts HTTPS traffic using its own CA certifica
 ## Solution
 
 > **Update, 2026-12-10.** gcloud no longer runs on the system Python 3.9, so
-> `CLOUDSDK_PYTHON=/usr/bin/python3` below now makes every gcloud call fail. `zsh/zshenv`
+> `CLOUDSDK_PYTHON=/usr/bin/python3`, which this section used, now makes every gcloud call fail. `zsh/zshenv`
 > exports `CLOUDSDK_PYTHON` as the first of `python3.11` to `python3.14` on PATH when it is
 > unset. Remove the `/usr/bin/python3` line from `~/env.sh`, which is sourced later and
 > overrides it. The corporate CA problem this section worked around is not retested with a
-> Homebrew Python: check one network call, such as `gcloud projects list`, on the work Mac.
+> Homebrew Python. On the work Mac, after removing the line, run
+> `unset CLOUDSDK_PYTHON && exec zsh` (a shell started from the old one inherits the old
+> value), then check one network call, such as `gcloud projects list`.
 > The steps below are kept as the record of what worked at the time.
 
 ### gcloud SDK Installation
 
-**Step 1 -- Use macOS system Python**
+**Step 1 -- Use macOS system Python (superseded, do not repeat)**
 
-System Python (`/usr/bin/python3`) trusts corporate CA certificates via the macOS Keychain:
-
-```bash
-export CLOUDSDK_PYTHON=/usr/bin/python3
-```
+At the time, the install ran with `CLOUDSDK_PYTHON` set to `/usr/bin/python3`, because the
+system Python trusts corporate CA certificates via the macOS Keychain. gcloud no longer runs
+on that Python (see the update above).
 
 **Step 2 -- Install from the tarball (not Homebrew)**
 
