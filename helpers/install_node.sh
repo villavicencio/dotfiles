@@ -20,7 +20,23 @@ current_version=$(nvm current)
 
 nvm install $NODE_VERSION
 nvm alias default $NODE_VERSION
-nvm reinstall-packages $current_version
+
+# Migrate global packages only from a different, previously active version.
+# When node was already at the pinned version, `nvm install` just re-activates
+# it, and `nvm reinstall-packages` then refuses to copy from the active version
+# ("Can not reinstall packages from the current version of node", exit 2),
+# which failed the whole step under `set -e`. `none` (no node before this run)
+# has nothing to migrate either. The comparison is nvm's own: the version
+# active before the install against the one active after it. Both read
+# `system` when ~/.local/bin/node (the symlink made below) is ahead of nvm's
+# bin on PATH, and nvm refuses that the same way, so compare what `nvm current`
+# reports instead of resolving $NODE_VERSION.
+active_version=$(nvm current)
+if [ "$current_version" = "none" ] || [ "$current_version" = "$active_version" ]; then
+  echo "no global packages to migrate (node before: $current_version, now: $active_version)"
+else
+  nvm reinstall-packages "$current_version"
+fi
 nvm install-latest-npm
 
 sed 's/#.*//' npm/npm-requirements.txt | xargs npm install -g
