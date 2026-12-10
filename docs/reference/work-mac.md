@@ -21,14 +21,19 @@ for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
    ```
 7. Create `~/env.sh` with required corporate Vertex AI overrides:
    ```bash
-   export CLOUDSDK_PYTHON=/usr/bin/python3
    export GOOGLE_APPLICATION_CREDENTIALS=~/Downloads/<service-account-key>.json
    export ANTHROPIC_VERTEX_PROJECT_ID=<corp-gcp-project>
    export CLAUDE_CODE_USE_VERTEX=1
    export CLOUD_ML_REGION=us-east5
    ```
-   Note: `CLOUDSDK_PYTHON` is required because the corporate proxy's SSL interception
-   breaks Homebrew Python. System Python (`/usr/bin/python3`) trusts corporate CA certs via Keychain.
+   Note: don't set `CLOUDSDK_PYTHON=/usr/bin/python3` here any more, and remove that line from
+   an existing `~/env.sh`. The system Python is 3.9, which gcloud now refuses to run on, and
+   `~/env.sh` is sourced after `zsh/zshenv`, so the line overrides the interpreter `zshenv`
+   picks (the first of `python3.11` to `python3.14` on PATH). The line was there because the
+   corporate proxy's SSL interception broke Homebrew Python while the system Python trusted
+   the corporate CA through the Keychain. Whether gcloud on a Homebrew Python gets through
+   the proxy has not been tested on the work Mac: check one network call, such as
+   `gcloud projects list`, after removing the line.
 8. Add GitHub domains to `/etc/hosts` (Tailscale MagicDNS intercepts DNS):
    ```
    140.82.114.4    github.com

@@ -55,6 +55,14 @@ The corporate proxy/firewall intercepts HTTPS traffic using its own CA certifica
 
 ## Solution
 
+> **Update, 2026-12-10.** gcloud no longer runs on the system Python 3.9, so
+> `CLOUDSDK_PYTHON=/usr/bin/python3` below now makes every gcloud call fail. `zsh/zshenv`
+> exports `CLOUDSDK_PYTHON` as the first of `python3.11` to `python3.14` on PATH when it is
+> unset. Remove the `/usr/bin/python3` line from `~/env.sh`, which is sourced later and
+> overrides it. The corporate CA problem this section worked around is not retested with a
+> Homebrew Python: check one network call, such as `gcloud projects list`, on the work Mac.
+> The steps below are kept as the record of what worked at the time.
+
 ### gcloud SDK Installation
 
 **Step 1 -- Use macOS system Python**
@@ -72,7 +80,7 @@ cd ~/Downloads/<unzipped>/google-cloud-sdk
 ./install.sh
 ```
 
-The Python 3.9 deprecation warning from gcloud is safe to ignore.
+At the time gcloud only warned about Python 3.9; it now refuses to run on it (see the update above).
 
 **Step 3 -- Configure the project**
 
@@ -86,7 +94,7 @@ This file is sourced at the end of `zshrc` and is not committed to the repo:
 
 ```bash
 # ~/env.sh -- corporate work-Mac overrides
-export CLOUDSDK_PYTHON=/usr/bin/python3
+# (CLOUDSDK_PYTHON=/usr/bin/python3 used to be here; see the update above)
 export GOOGLE_APPLICATION_CREDENTIALS=~/Downloads/<service-account-key>.json
 export ANTHROPIC_VERTEX_PROJECT_ID=<corp-gcp-project>
 export CLAUDE_CODE_USE_VERTEX=1
@@ -179,7 +187,7 @@ Added to `zshenv` to auto-deduplicate PATH entries across shell restarts.
 ### Corporate SSL
 
 - Export corporate CA once and reference via `~/env.sh` (never in the repo)
-- Use `CLOUDSDK_PYTHON=/usr/bin/python3` for any Google Cloud tooling
+- Google Cloud tooling needs a Python that gcloud supports and that trusts the corporate CA; the system Python 3.9 met the second only (see the update under Solution)
 - Consider building a combined CA bundle:
 
 ```bash
