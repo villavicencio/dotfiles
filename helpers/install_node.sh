@@ -36,6 +36,25 @@ if [ "$previous_version" = "system" ]; then
   esac
 fi
 
+# A run whose migration failed leaves the version it was migrating from in this
+# file, and the next run migrates from it again. Without it a retry can start
+# on the pinned version (`nvm install` creates the default alias itself when
+# there is none) and take the skip branch below. A recorded version that is no
+# longer installed is dropped, with a warning, so it cannot fail every run.
+pending_migration="$NVM_DIR/.install-node-migrate-from"
+if [ -s "$pending_migration" ]; then
+  recorded_version=$(cat "$pending_migration")
+  if [ "$recorded_version" = "system" ] || [ "$(nvm version "$recorded_version" || true)" != "N/A" ]; then
+    echo "resuming the global-package migration from $recorded_version"
+    previous_version=$recorded_version
+  else
+    echo "install_node: dropping the recorded migration source $recorded_version: it is no longer installed" >&2
+  fi
+fi
+if [ "$previous_version" != "none" ]; then
+  printf '%s\n' "$previous_version" > "$pending_migration"
+fi
+
 nvm install $NODE_VERSION
 target_version=$(nvm version "$NODE_VERSION")
 
@@ -55,6 +74,7 @@ if [ "$previous_version" = "none" ] || [ "$previous_version" = "$target_version"
 else
   nvm reinstall-packages "$previous_version"
 fi
+rm -f "$pending_migration"
 
 # Move the default alias only after the migration: nvm.sh activates the default
 # when it is sourced, so a run that fails above starts the next one on the
