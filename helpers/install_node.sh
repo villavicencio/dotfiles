@@ -20,7 +20,15 @@ current_version=$(nvm current)
 
 nvm install $NODE_VERSION
 nvm alias default $NODE_VERSION
-nvm reinstall-packages $current_version
+# Migrate global packages only when a different version was active before
+# (`none`: no node at all before this run, so nothing to copy).
+# With node already at the pinned version there is nothing to copy, and nvm
+# refuses to copy from the active version ("Can not reinstall packages from
+# the current version of node", exit 2), which failed this step on re-runs.
+target_version=$(nvm version "$NODE_VERSION")
+if [ "$current_version" != "none" ] && [ "$current_version" != "$target_version" ]; then
+  nvm reinstall-packages "$current_version"
+fi
 nvm install-latest-npm
 
 sed 's/#.*//' npm/npm-requirements.txt | xargs npm install -g
