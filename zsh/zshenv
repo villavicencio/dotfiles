@@ -80,6 +80,22 @@ export PATH="$LOCAL_BIN:$LOCAL_SHARE_BIN:$BREW_CURL:$BREW_BIN:$BREW_SBIN:$MYSQL_
 
 [[ -n "$ZSH_VERSION" ]] && typeset -U PATH
 
+# gcloud picks its interpreter from CLOUDSDK_PYTHON at launch. Left unset, the
+# standalone (non-Homebrew) Google Cloud SDK falls back to the system Python
+# 3.9, which it no longer supports, and every gcloud call fails (topgrade's
+# gcloud step included). Point it at the first supported Python on PATH; this
+# sits after the PATH export above so Homebrew's are found. An existing value
+# is kept, and with none of these installed nothing is set.
+if [ -z "${CLOUDSDK_PYTHON:-}" ]; then
+  for _py in python3.11 python3.12 python3.13; do
+    if command -v "$_py" >/dev/null 2>&1; then
+      export CLOUDSDK_PYTHON="$(command -v "$_py")"
+      break
+    fi
+  done
+  unset _py
+fi
+
 # ======================================
 #             OMZ CONFIG
 # ======================================
