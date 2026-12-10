@@ -69,9 +69,13 @@ context, but it honors its own `core/custom_ca_certs_file` setting.
    `CLOUDSDK_PYTHON=/usr/bin/python3` line from `~/env.sh`, which is sourced after
    `zsh/zshenv` and overrides it, then run `unset CLOUDSDK_PYTHON && exec zsh` (a shell
    started from the old one inherits the old value). `zsh/zshenv` exports `CLOUDSDK_PYTHON`
-   as the first of `python3.11` to `python3.14` on PATH when it is unset.
+   as the first of `python3.11`, `python3.12`, `python3.13`, `python3.14` on PATH when it is
+   unset. It does not pick 3.10: with only that one installed, set `CLOUDSDK_PYTHON` to it
+   yourself.
 2. Build a CA bundle from the Keychain, which holds the corporate proxy's CA, and point
-   gcloud at it:
+   gcloud at it. `gcloud config set` changes the active gcloud configuration only, so run
+   the last command once per gcloud configuration you use (with only the default
+   configuration, that is once):
 
 ```bash
 mkdir -p ~/.config/ssl

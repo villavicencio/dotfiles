@@ -29,12 +29,16 @@ for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
    Note: don't set `CLOUDSDK_PYTHON=/usr/bin/python3` here, and remove that line from an
    existing `~/env.sh`. The system Python is 3.9, which gcloud refuses to run on, and
    `~/env.sh` is sourced after `zsh/zshenv`, so the line overrides the interpreter `zshenv`
-   picks (the first of `python3.11` to `python3.14` on PATH). After removing it, run
+   picks (the first of `python3.11`, `python3.12`, `python3.13`, `python3.14` on PATH; gcloud
+   also supports 3.10, which `zshenv` does not pick, so set `CLOUDSDK_PYTHON` to it yourself
+   if that is the only one installed). After removing it, run
    `unset CLOUDSDK_PYTHON && exec zsh`: a shell started from the old one inherits the old
    value.
 
    The old line was there because the corporate proxy intercepts SSL and Homebrew Python
-   does not trust its CA. Give gcloud the CA through its own config instead, once per machine:
+   does not trust its CA. Give gcloud the CA through its own config instead. The last command
+   sets the active gcloud configuration only, so run it once per gcloud configuration you use
+   (with only the default configuration, that is once):
    ```bash
    mkdir -p ~/.config/ssl
    security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain /Library/Keychains/System.keychain > ~/.config/ssl/combined-ca-bundle.pem
