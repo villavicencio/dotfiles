@@ -24,7 +24,10 @@ fi
 previous_version=$(nvm current)
 if [ "$previous_version" = "system" ]; then
   nvm_versions_dir="$(cd "$NVM_DIR" && pwd -P)/versions/node"
-  node_exec=$(node -p 'process.execPath' 2>/dev/null || true)
+  if ! node_exec=$(node -p 'process.execPath'); then
+    echo "install_node: nvm reports a system node ($(command -v node || echo 'not on PATH')), but it could not be run to find where it lives; not guessing which version to migrate global packages from" >&2
+    exit 1
+  fi
   case "$node_exec" in
     "$nvm_versions_dir"/v*/bin/node)
       previous_version=${node_exec#"$nvm_versions_dir"/}
