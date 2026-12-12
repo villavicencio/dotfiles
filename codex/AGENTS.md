@@ -21,6 +21,14 @@ Detailed procedures live in dotfiles `docs/agents/` (`~/Projects/Personal/dotfil
 - Keep sessions small: every turn re-reads the whole context. Hand off and start a fresh session at a seam instead of carrying on: a PR merged, one part of a ticket done, a switch to another ticket, the end of a long detour, or after an hour or more idle. I start the new session, not you: at a seam, end your reply with one line that names it and suggests the handoff, once per seam, not every turn. In a git worktree that is not the main checkout, when the seam finishes that worktree's work (its PR is ready for the home session to merge, or merged), the line suggests `dv:closeout` instead; otherwise it suggests the handoff. If nothing lives only in the session (the tree is clean with no stash, every commit is pushed, every decision and next step is in the Linear ticket or the repo, the ticket's state matches its PR's, and no agent, background job or shell the session started is still running), the line suggests a fresh session alone instead of the handoff, since the ticket or repo already is the handoff. A finished worktree still gets `dv:closeout` either way.
 - When you name a Linear ticket or a GitHub PR or issue in a reply to me, make it a markdown link that opens in my browser, every time it appears: `[VIL-123](https://linear.app/villavicencio/issue/VIL-123)`, `[#151](https://github.com/<owner>/<repo>/pull/151)` (put the repo in the label for a cross-repo reference, e.g. `[mergewren#31](…)`). Commit messages, PR bodies, and Linear comments can keep bare ids; those surfaces link them already.
 
+## Writing to David
+Approved 2026-12-12. These apply to every message written for me to read.
+1. Open with what I need to do, in one plain sentence. If I need to do nothing, say so first.
+2. Use plain words. Explain a ticket, pull request or technical term the first time it appears.
+3. Omit internal labels, codes, receipt IDs, rule numbers and shorthand unless I used them first.
+4. Include only the facts that change my decision. Put supporting detail in Linear.
+5. Ask one question at a time and write out the options.
+
 ## Safety
 - Never delete user data (files, notes, records, DB rows, board cards) without my explicit approval. The three standing approvals are a merged PR's branch, a leftover local branch already on origin's default branch, and a finished Orca worktree that holds nothing origin lacks (see Git); they cover nothing else.
 - Never rewrite or force-push shared git history without asking.
