@@ -37,9 +37,9 @@ exit "$rc"                     # or `return` in a function; never end on the ech
 ```
 
 The 540 s deadline fits the 600 s foreground cap ("Waits longer than 2 hours" below). For a
-longer run, raise the `timeout` value and put the whole block in a background Bash call. An exit of 124 or 137 can mean the
-deadline passed, but a test can exit with those codes too: report the code, not a guess at its
-cause.
+longer run, raise the `timeout` value and put the whole block in a background Bash call. An exit
+of 124 or 137 can mean the deadline passed, but a test can exit with those codes too: report the
+code, not a guess at its cause.
 
 **Deal with background work before carrying on.** When the harness says work is still running
 in the background (for example, when it refuses a restart), list the tasks and deal with each
