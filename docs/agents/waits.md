@@ -27,13 +27,13 @@ final summary line only after the exit, as support; it never stands in for the e
 can't observe the exit, say so instead of reporting a pass.
 
 ```bash
-pytest tests/ >"$log" 2>&1 & pid=$!
-rc=0; wait "$pid" || rc=$?        # blocks until that process exits; rc is its exit code
-tail -n 1 "$log"                  # supporting evidence only
+log=$(mktemp)
+timeout 1800 pytest tests/ >"$log" 2>&1 & pid=$!   # timeout is the deadline
+rc=0; wait "$pid" || rc=$?     # blocks until that process exits; rc is its exit code (124: timed out)
+tail -n 1 "$log"               # supporting evidence only
 [ "$rc" -eq 0 ] || echo "FAILED: exit $rc" >&2
+exit "$rc"                     # or `return` in a function; never end on the echo
 ```
-
-Put the run under `timeout` (or the harness's own timeout) so the wait has a deadline.
 
 **Deal with background work before carrying on.** When the harness says work is still running
 in the background (for example, when it refuses a restart), list the tasks and deal with each
