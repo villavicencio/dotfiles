@@ -36,12 +36,10 @@ rm -f "$log" || echo "WARN: could not remove $log" >&2
 exit "$rc"                     # or `return` in a function; never end on the echo
 ```
 
-Put the real test command in place of `<test-command>`. The 540 s deadline fits the 600 s
-foreground cap. For a longer run, raise the shell `timeout` and give the background Bash call a
-`timeout` that covers the run plus cleanup (the default is 30 minutes, the cap 2 hours). A run
-that can pass 2 hours needs the bounded chunks under "Waits longer than 2 hours". An exit of 124
-or 137 can mean the deadline passed, but a test can exit with those codes too: report the code,
-not a guess at its cause.
+Put the real test command in place of `<test-command>`. This block is for a run under the 600 s
+foreground cap; a longer run needs its own deadline under the rules above. An exit of 124 or 137
+can mean the deadline passed, but a test can exit with those codes too: report the code, not a
+guess at its cause.
 
 **Deal with background work before carrying on.** When the harness says work is still running
 in the background (for example, when it refuses a restart), list the tasks and deal with each
