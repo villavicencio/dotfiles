@@ -98,6 +98,37 @@ Verify with `ci/server-profile-checks.sh static` locally. CI's `macos-server` jo
 profile in a simulated hal home and checks the pre-existing files, the shell chain, git, and
 that no LaunchAgent was added. It also checks that a second run changes nothing.
 
+### LM Studio start-up files on hal (VIL-1065)
+
+Three files decide which LM Studio models hal keeps in memory. They run from outside this
+repo and nothing installs them: `./install` and `dotbot-conf/*.yaml` don't touch them. The repo
+holds a copy of each, as they ran on 2026-12-13, so a change to them is a reviewed diff.
+
+| Tracked file | Live path on hal | Notes |
+|---|---|---|
+| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `hal`) | Byte for byte. It uses `$HOME`. |
+| `server/dev.hal.lmstudio.plist.in` | `/Users/<account>/Library/LaunchAgents/dev.hal.lmstudio.plist` | Template: `@HOME@` and `@BREW_PREFIX@` stand for the home directory and Homebrew prefix. |
+| `server/dev.hal.wired-limit.plist` | `/Library/LaunchDaemons/dev.hal.wired-limit.plist` | Byte for byte. It has no path to fill in. |
+
+`helpers/render_hal_lmstudio.sh` fills in the template. With no arguments it prints the
+LaunchAgent. With `--out DIR` it writes both plists into `DIR`. It installs and loads nothing,
+and `DOTFILES_DRY_RUN=1` stops it writing. Rendered with `HOME=/Users/hal` and
+`BREW_PREFIX=/opt/homebrew`, its output is byte-identical to the live plists, and
+`server/lms-up.sh` is byte-identical to the live script, so `cmp` against a fresh copy of the
+live file prints nothing.
+
+To install by hand, after a reviewed change:
+
+1. As `hal`, copy `server/lms-up.sh` to `~/bin/lms-up.sh` (keep it executable).
+2. As `hal`, run `helpers/render_hal_lmstudio.sh --out <scratch dir>`, then copy
+   `dev.hal.lmstudio.plist` from there to `~/Library/LaunchAgents/`. The agent reads its plist at
+   login; reloading it is a separate step for David.
+3. The daemon needs `admin`: copy `dev.hal.wired-limit.plist` from the same directory to
+   `/Library/LaunchDaemons/` (owner `root:wheel`, mode 644) with sudo. That step is David's.
+
+Before copying, `cmp` each live file against its tracked or rendered counterpart, so a change
+made on hal and never tracked shows up instead of being overwritten.
+
 ### Proposed LM Studio residency trial (VIL-539)
 
 This is the proposed trial for the residency part of
