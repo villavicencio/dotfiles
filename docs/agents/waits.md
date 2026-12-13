@@ -37,7 +37,7 @@ exit "$rc"                     # or `return` in a function; never end on the ech
 ```
 
 The 540 s deadline fits the 600 s foreground cap ("Waits longer than 2 hours" below). For a
-longer run, put the whole block in a background Bash call. An exit of 124 or 137 can mean the
+longer run, raise the `timeout` value and put the whole block in a background Bash call. An exit of 124 or 137 can mean the
 deadline passed, but a test can exit with those codes too: report the code, not a guess at its
 cause.
 
