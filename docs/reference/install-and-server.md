@@ -111,33 +111,18 @@ holds a copy of each, as they ran on 2026-12-13, so a change to them is a review
 | `server/dev.hal.wired-limit.plist` | `/Library/LaunchDaemons/dev.hal.wired-limit.plist` | Byte for byte. It has no path to fill in. |
 
 `helpers/render_hal_lmstudio.sh` fills in the template. With no arguments it prints the
-LaunchAgent to stdout. With `--out DIR` it writes both plists into `DIR`. It exits non-zero
-when the template is missing, a write fails, home or prefix is not an absolute path, `--out` is empty or has no value, `--home` or
-`--brew-prefix` holds a newline or any of `& < > " ' | \`, or a destination in `DIR` is a
-symlink. It installs and loads nothing, and `DOTFILES_DRY_RUN=1` stops `--out` writing.
-Rendered with `HOME=/Users/hal` and `BREW_PREFIX=/opt/homebrew`, its output is byte-identical
-to the live plists, and `server/lms-up.sh` is byte-identical to the live script, so `cmp`
-against a fresh copy of the live file prints nothing.
+LaunchAgent to stdout. With `--out DIR` it writes both plists into `DIR`. It installs and
+loads nothing, and `DOTFILES_DRY_RUN=1` stops `--out` writing. It exits non-zero on a bad
+argument or a failed write; `--help` lists the rules.
 
-To install by hand, after a reviewed change:
+To compare a tracked file with hal's live one, render it and `cmp` the result against the
+live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/hal` and
+`BREW_PREFIX=/opt/homebrew`, the output is byte-identical to the live plists, and
+`server/lms-up.sh` is byte-identical to the live script, so `cmp` prints nothing. A
+difference is drift made on hal and never tracked, or a reviewed change not yet applied.
 
-1. **Check for drift first.** For each file, `cmp` the live file against the tracked file (or
-   its render) at the reviewed commit *before* the change, `git show <commit>:server/<file>`.
-   A difference is drift made on hal and never tracked. The same check against the new file
-   differs by design, so a difference there is either drift or the intended, reviewed change:
-   read the diff, never copy over it blindly.
-2. As `hal`, copy `server/lms-up.sh` to `~/bin/lms-up.sh` (mode 755).
-3. As `hal`, render with `helpers/render_hal_lmstudio.sh --out <scratch dir>`. Then
-   `install -m 644 <scratch dir>/dev.hal.lmstudio.plist ~/Library/LaunchAgents/`, and reload it:
-   `launchctl bootout gui/$(id -u)/dev.hal.lmstudio` (ignore "not loaded"), then
-   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.hal.lmstudio.plist`.
-   Bootstrapping runs `lms-up.sh` at once (`RunAtLoad`), which loads models, so do it only in
-   an agreed window.
-4. David, as `admin`, using the scratch dir from step 3 (on hal; it must be readable to him): `sudo install -m 644 -o root -g wheel <scratch dir>/dev.hal.wired-limit.plist /Library/LaunchDaemons/`,
-   then `sudo launchctl bootout system/dev.hal.wired-limit` (ignore "not loaded"), then
-   `sudo launchctl bootstrap system /Library/LaunchDaemons/dev.hal.wired-limit.plist`. Check it
-   with `sysctl iogpu.wired_limit_mb`. Copying the plist alone changes nothing: the setting
-   applies when launchd loads the job.
+Activation steps (copying a file into place, reloading the job) come with the residency
+change that first needs them (VIL-539). This section records the baseline and nothing more.
 
 ### Proposed LM Studio residency trial (VIL-539)
 
