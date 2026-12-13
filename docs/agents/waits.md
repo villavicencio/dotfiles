@@ -20,6 +20,27 @@ work.
 harness's notice that the agent finished. A transcript is not a status: the marker you look for
 can be missing, worded differently, or outside the part you read, and then the loop never ends.
 
+**Wait on a test run's exit, not its output.** A "passed" line can print while the run is
+still going, and a later test can still fail. Wait for that exact process to exit (its PID,
+`wait`, or the harness's background-task notice), keep its exit code and report it. Read the
+final summary line only after the exit, as support; it never stands in for the exit code. If you
+can't observe the exit, say so instead of reporting a pass.
+
+```bash
+log=$(mktemp)
+timeout -k 5 540 <test-command> >"$log" 2>&1 & pid=$!   # deadline: TERM at 540 s, KILL 5 s later
+rc=0; wait "$pid" || rc=$?     # blocks until that process exits; rc is its exit code
+tail -n 1 "$log" || true       # supporting evidence only; must not replace rc
+rm -f "$log" || echo "WARN: could not remove $log" >&2
+[ "$rc" -eq 0 ] || echo "FAILED: exit $rc" >&2
+exit "$rc"                     # or `return` in a function; never end on the echo
+```
+
+Put the real test command in place of `<test-command>`. This block is for a run under the 600 s
+foreground cap; a longer run needs its own deadline under the rules above. An exit of 124 or 137
+can mean the deadline passed, but a test can exit with those codes too: report the code, not a
+guess at its cause.
+
 **Deal with background work before carrying on.** When the harness says work is still running
 in the background (for example, when it refuses a restart), list the tasks and deal with each
 one. Stop a task that won't finish with the harness's own stop (TaskStop in Claude Code), and
@@ -169,3 +190,6 @@ you start another.
   clamped it to the 2 h cap, so it ended after 2 h instead of lasting the night. A wait loop
   read `rc=$?` inside `if !`, got 0 on every pass, and couldn't tell an error from "still
   running".
+- **mergewren PR 226 closeout, 2026-12 (PT).** A test-wait matcher could stop on an early
+  "passed" line while pytest was still running, so a later failure would have been missed
+  (Refs VIL-1376).
