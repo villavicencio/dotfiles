@@ -34,9 +34,9 @@ user-facing table is in `README.md` ("Hermes agents").
   `syd sessions list` works.
   - **Syd can also use hal's LM Studio** (2026-10-23). Its profile config has a `providers.hal`
     block: `api: http://hal:1234/v1`, `key_env: HAL_LMSTUDIO_API_KEY`, `default_model:
-    qwen3.8-27b`, `context_length: 131072`, the same shape as Atlas's `hal` provider. The key is
+    qwen/qwen3.8-27b`, `context_length: 131072`, the same shape as Atlas's `hal` provider. The key is
     LM Studio's `david` token, in the profile's `.env`. Opus stays Syd's default, so pick hal per
-    session: `hermes -p syd chat -q "…" --oneshot --provider hal -m qwen3.8-27b`. A one-line reply
+    session: `hermes -p syd chat -q "…" --oneshot --provider hal -m qwen/qwen3.8-27b`. A one-line reply
     took about 1m40s, mostly prefill of Syd's system prompt.
   - **The 27B is shared** with the overnight pilot (01:30–06:00 PT) and with hal-bench, and LM
     Studio serves 2 requests at a time. A Syd call during a hal-bench speed run skews its numbers.

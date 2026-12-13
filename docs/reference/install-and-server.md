@@ -130,8 +130,9 @@ Both procedures run as `hal` over `ssh hal-as-hal`, except the wired-limit daemo
 
 **Deploy `lms-up.sh`.** Take the merged file from `origin/master`, not from a branch.
 
-1. Back up the live file to a copy with a time stamp, so a later deploy never overwrites an
-   earlier backup: `cp -p ~/bin/lms-up.sh ~/bin/lms-up.sh.bak-$(date +%Y%m%d-%H%M%S)`.
+1. Back up the live file to a copy whose name can't collide, so no deploy overwrites an
+   earlier backup, and check it: `BAK=$(mktemp ~/bin/lms-up.sh.bak.XXXXXX)`, then
+   `cp -p ~/bin/lms-up.sh "$BAK" && cmp ~/bin/lms-up.sh "$BAK"` (no output). Note `$BAK`.
 2. Write the merged file, from `git show origin/master:server/lms-up.sh` in a dotfiles clone
    (as `david`, since `hal` doesn't run git there; see "One dotfiles clone on hal"), to a
    path `hal` can read. Copy it to `~/bin/lms-up.sh.new`, not over the live file.
@@ -149,32 +150,56 @@ and unloads it with `lms unload <27B-identifier>` (check the argument against
 `qwen/qwen3.8-27b` loads it on demand. To roll back, copy the backup over
 `~/bin/lms-up.sh` and run `cmp` against the backup.
 
-**Reload a LaunchAgent or LaunchDaemon plist.** Do the steps in this order.
+**Reload the LaunchAgent plist.** Save the script below to a file and run it with `bash`
+from a dotfiles checkout of `origin/master`, as `hal`, with `BREW_PREFIX` set (the render
+stops without it, before anything live changes). It stops at the first failed step
+(`set -eu`). Nothing live changes until the staged plist passes `plutil -lint` and the
+backup passes `cmp`. If `bootout`, `bootstrap` or a check after it fails, it restores the
+backup and bootstraps that, then runs the same checks.
 
-1. Render both plists into a new directory: `helpers/render_hal_lmstudio.sh --out DIR`.
-2. Run `plutil -lint` on each rendered plist. Stop here if either fails. Run no
-   `launchctl bootout` before this passes.
-3. Create `DIR/rollback/` (`mkdir -p`, then check it exists) and copy the live plist there
-   as the rollback copy.
-4. Replace the live plist with the rendered one.
-5. Run `launchctl bootout gui/<uid>/dev.hal.lmstudio` (`<uid>` is `hal`'s, from `id -u`).
-   Check that `launchctl print gui/<uid>/dev.hal.lmstudio` now fails. If the job is still
-   there, stop and restore the rollback copy over the live plist.
-6. Run `launchctl bootstrap gui/<uid> ~/Library/LaunchAgents/dev.hal.lmstudio.plist`.
-   If it fails, or if a check in step 7 fails, restore the rollback copy over the live
-   plist, bootstrap that, and run the step 7 checks again.
-7. After `bootstrap`, check the job with `launchctl print gui/<uid>/dev.hal.lmstudio`,
-   check that `lms ps` lists 35B (27B appears only after a request names it), and check that
-   `sysctl iogpu.wired_limit_mb` prints the expected value (57344 today).
+```bash
+set -eu
+LIVE=$HOME/Library/LaunchAgents/dev.hal.lmstudio.plist
+JOB=gui/$(id -u)/dev.hal.lmstudio
+LMS=$HOME/.lmstudio/bin/lms
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/hal-lmstudio.XXXXXX")  # staged render, unique
+BAK=$(mktemp "$HOME/dev.hal.lmstudio.plist.bak.XXXXXX")   # rollback copy, unique
+check() {   # the job is loaded, the models and the wired limit are right
+  launchctl print "$JOB" >/dev/null &&
+  $LMS ps | grep -q qwen3.6-35b-a3b &&
+  [ "$(sysctl -n iogpu.wired_limit_mb)" = 57344 ]
+}
+rollback() {
+  cp -p "$BAK" "$LIVE.new" && mv "$LIVE.new" "$LIVE" &&
+  { launchctl bootout "$JOB" || true; } &&
+  launchctl bootstrap "gui/$(id -u)" "$LIVE" && check
+}
+helpers/render_hal_lmstudio.sh --out "$STAGE"
+plutil -lint "$STAGE/dev.hal.lmstudio.plist"        # before anything live changes
+cp -p "$LIVE" "$BAK"                                # one command per line: set -e
+cmp "$LIVE" "$BAK"                                  # doesn't stop on a failed && chain
+cp "$STAGE/dev.hal.lmstudio.plist" "$LIVE.new"
+cmp "$STAGE/dev.hal.lmstudio.plist" "$LIVE.new"
+mv "$LIVE.new" "$LIVE"
+{ launchctl bootout "$JOB" &&
+  ! launchctl print "$JOB" >/dev/null 2>&1 &&       # the old job is gone
+  launchctl bootstrap "gui/$(id -u)" "$LIVE" &&
+  check; } || { echo "reload failed; restoring $BAK" >&2
+     rollback || echo "rollback failed; bootstrap $BAK by hand" >&2; exit 1; }
+echo "reloaded; rollback copy: $BAK"
+```
 
-The LaunchAgent's job runs `lms-up.sh`, so a reload runs it at once. The wired-limit daemon
-is in `/Library/LaunchDaemons` and needs `sudo` (`admin`), which agents don't have. David
-runs that one, with `sudo` for every step that writes or calls `launchctl`: the live plist
-is `/Library/LaunchDaemons/dev.hal.wired-limit.plist`, the job is `system/dev.hal.wired-limit`,
-and the commands are `sudo launchctl bootout system/dev.hal.wired-limit`, then
-`sudo launchctl bootstrap system /Library/LaunchDaemons/dev.hal.wired-limit.plist`. Check it
-with `launchctl print system/dev.hal.wired-limit` and `sysctl iogpu.wired_limit_mb`, and
-restore the rollback copy the same way if a check fails.
+The `plutil -lint` line comes before the first `launchctl bootout`. The job runs
+`lms-up.sh`, so a reload runs it at once. `lms ps` should list 35B; 27B appears only after a
+request names it. If the rollback itself fails, the live plist is already the backup
+(`cmp "$LIVE" "$BAK"`), and David bootstraps it by hand.
+
+The wired-limit daemon is in `/Library/LaunchDaemons` and needs `sudo` (`admin`), which
+agents don't have, so David runs that one. Use the same script with these changes: `LIVE`
+is `/Library/LaunchDaemons/dev.hal.wired-limit.plist`; `JOB` is `system/dev.hal.wired-limit`;
+lint and stage `dev.hal.wired-limit.plist`; run `cp`, `mv`, `launchctl bootout` and
+`launchctl bootstrap system "$LIVE"` under `sudo`; and `check` becomes
+`launchctl print "$JOB" >/dev/null && [ "$(sysctl -n iogpu.wired_limit_mb)" = 57344 ]`.
 
 ### LM Studio residency policy and trial (VIL-539)
 
@@ -255,7 +280,7 @@ prior 27B residency and expiry behavior.
 On failure to discover, cold-load, preserve context, serve callers, or expire
 as planned, David stops the trial and waits for 27B requests to drain. Then:
 
-1. Restore the backup `lms-up.sh` (the time-stamped copy from "Deploy `lms-up.sh`"). It
+1. Restore the backup `lms-up.sh` (the copy `$BAK` from "Deploy `lms-up.sh`"). It
    pins 27B under the old identifier `qwen3.8-27b`, which current callers don't use. To keep
    the qualified ID after a fresh login, change that load line's identifier to
    `qwen/qwen3.8-27b` (an unverified edit), and check `lms ps` after the next login.
