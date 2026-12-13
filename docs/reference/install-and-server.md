@@ -98,6 +98,32 @@ Verify with `ci/server-profile-checks.sh static` locally. CI's `macos-server` jo
 profile in a simulated hal home and checks the pre-existing files, the shell chain, git, and
 that no LaunchAgent was added. It also checks that a second run changes nothing.
 
+### LM Studio start-up files on hal (VIL-1065)
+
+Three files decide which LM Studio models hal keeps in memory. They run from outside this
+repo and nothing installs them: `./install` and `dotbot-conf/*.yaml` don't touch them. The repo
+holds a copy of each, as they ran on 2026-12-13, so a change to them is a reviewed diff.
+
+| Tracked file | Live path on hal | Notes |
+|---|---|---|
+| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `hal`) | Byte for byte. It uses `$HOME`. |
+| `server/dev.hal.lmstudio.plist.in` | `/Users/<account>/Library/LaunchAgents/dev.hal.lmstudio.plist` | Template: `@HOME@` and `@BREW_PREFIX@` stand for the home directory and Homebrew prefix. |
+| `server/dev.hal.wired-limit.plist` | `/Library/LaunchDaemons/dev.hal.wired-limit.plist` | Byte for byte. It has no path to fill in. |
+
+`helpers/render_hal_lmstudio.sh` fills in the template. With no arguments it prints the
+LaunchAgent to stdout. With `--out DIR` it writes both plists into `DIR`. It installs and
+loads nothing, and `DOTFILES_DRY_RUN=1` stops `--out` writing. It exits non-zero on a bad
+argument or a failed write; `--help` lists the rules.
+
+To compare a tracked file with hal's live one, render it and `cmp` the result against the
+live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/hal` and
+`BREW_PREFIX=/opt/homebrew`, the output is byte-identical to the live plists, and
+`server/lms-up.sh` is byte-identical to the live script, so `cmp` prints nothing. A
+difference is drift made on hal and never tracked, or a reviewed change not yet applied.
+
+Activation steps (copying a file into place, reloading the job) come with the residency
+change that first needs them (VIL-539). This section records the baseline and nothing more.
+
 ### Proposed LM Studio residency trial (VIL-539)
 
 This is the proposed trial for the residency part of
