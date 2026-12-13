@@ -28,7 +28,7 @@ can't observe the exit, say so instead of reporting a pass.
 
 ```bash
 log=$(mktemp)
-timeout -k 5 540 pytest tests/ >"$log" 2>&1 & pid=$!   # deadline: TERM at 540 s, KILL 5 s later
+timeout -k 5 540 <test-command> >"$log" 2>&1 & pid=$!   # deadline: TERM at 540 s, KILL 5 s later
 rc=0; wait "$pid" || rc=$?     # blocks until that process exits; rc is its exit code
 tail -n 1 "$log" || true       # supporting evidence only; must not replace rc
 rm -f "$log" || echo "WARN: could not remove $log" >&2
@@ -36,7 +36,7 @@ rm -f "$log" || echo "WARN: could not remove $log" >&2
 exit "$rc"                     # or `return` in a function; never end on the echo
 ```
 
-The 540 s deadline fits the 600 s foreground cap ("Waits longer than 2 hours" below). For a
+Put the real test command in place of `<test-command>`. The 540 s deadline fits the 600 s foreground cap ("Waits longer than 2 hours" below). For a
 longer run, raise the `timeout` value and put the whole block in a background Bash call. An exit
 of 124 or 137 can mean the deadline passed, but a test can exit with those codes too: report the
 code, not a guess at its cause.
