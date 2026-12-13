@@ -117,7 +117,7 @@ argument or a failed write; `--help` lists the rules.
 
 To compare a tracked file with hal's live one, render it and `cmp` the result against the
 live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/<account>` (account `hal`) and
-`BREW_PREFIX=/opt/homebrew`, the output is byte-identical to the live plists.
+`BREW_PREFIX` set to hal's Homebrew prefix, the output is byte-identical to the live plists.
 `server/lms-up.sh` was byte-identical to the live script when it was first tracked
 (2026-12-13). The tracked copy is what hal should run. A `cmp` difference is drift made on
 hal and never tracked, or a reviewed change not yet deployed. After the 27B-on-demand change
@@ -130,16 +130,23 @@ Both procedures run as `hal` over `ssh hal-as-hal`, except the wired-limit daemo
 
 **Deploy `lms-up.sh`.** Take the merged file from `origin/master`, not from a branch.
 
-1. Back up the live file to a dated copy: `cp -p ~/bin/lms-up.sh ~/bin/lms-up.sh.bak-YYYYMMDD`.
-2. Install the merged file, written from `git show origin/master:server/lms-up.sh` in a
-   dotfiles clone (as `david`, since `hal` doesn't run git there; see "One dotfiles clone on
-   hal") to a path `hal` can read. Copy it over `~/bin/lms-up.sh`.
-3. `chmod 755 ~/bin/lms-up.sh`.
-4. `cmp` the live file against the merged file (no output), then `bash -n ~/bin/lms-up.sh`
-   (no output).
+1. Back up the live file to a copy with a time stamp, so a later deploy never overwrites an
+   earlier backup: `cp -p ~/bin/lms-up.sh ~/bin/lms-up.sh.bak-$(date +%Y%m%d-%H%M%S)`.
+2. Write the merged file, from `git show origin/master:server/lms-up.sh` in a dotfiles clone
+   (as `david`, since `hal` doesn't run git there; see "One dotfiles clone on hal"), to a
+   path `hal` can read. Copy it to `~/bin/lms-up.sh.new`, not over the live file.
+3. On the staged copy, run `chmod 755 ~/bin/lms-up.sh.new`, `bash -n ~/bin/lms-up.sh.new`
+   and `cmp` against the merged file (no output from either). If a check fails, delete the
+   staged copy and stop; the live file is untouched.
+4. Rename it into place: `mv ~/bin/lms-up.sh.new ~/bin/lms-up.sh`.
 
 There is no reload. The script runs only at the next login of `hal`'s console session, so
-a deploy changes nothing until then. To roll back, copy the dated backup over
+the deploy changes nothing in the running server. A 27B instance pinned by the old script
+stays loaded, and keeps its old identifier and settings, until it is unloaded. To switch
+it to on-demand, David waits for 27B requests to drain, finds the instance with `lms ps`,
+and unloads it with `lms unload <27B-identifier>` (check the argument against
+`lms unload --help`). Then `lms ps` lists only 35B, and the next request naming
+`qwen/qwen3.8-27b` loads it on demand. To roll back, copy the backup over
 `~/bin/lms-up.sh` and run `cmp` against the backup.
 
 **Reload a LaunchAgent or LaunchDaemon plist.** Do the steps in this order.
@@ -147,20 +154,27 @@ a deploy changes nothing until then. To roll back, copy the dated backup over
 1. Render both plists into a new directory: `helpers/render_hal_lmstudio.sh --out DIR`.
 2. Run `plutil -lint` on each rendered plist. Stop here if either fails. Run no
    `launchctl bootout` before this passes.
-3. Copy the live plist aside as the rollback copy, for example to `DIR/rollback/`.
+3. Create `DIR/rollback/` (`mkdir -p`, then check it exists) and copy the live plist there
+   as the rollback copy.
 4. Replace the live plist with the rendered one.
-5. Run `launchctl bootout gui/<uid>/dev.hal.lmstudio`, then
-   `launchctl bootstrap gui/<uid> ~/Library/LaunchAgents/dev.hal.lmstudio.plist`
-   (`<uid>` is `hal`'s, from `id -u`).
-6. If `bootstrap` fails, restore the rollback copy over the live plist and bootstrap that.
+5. Run `launchctl bootout gui/<uid>/dev.hal.lmstudio` (`<uid>` is `hal`'s, from `id -u`).
+   Check that `launchctl print gui/<uid>/dev.hal.lmstudio` now fails. If the job is still
+   there, stop and restore the rollback copy over the live plist.
+6. Run `launchctl bootstrap gui/<uid> ~/Library/LaunchAgents/dev.hal.lmstudio.plist`.
+   If it fails, or if a check in step 7 fails, restore the rollback copy over the live
+   plist, bootstrap that, and run the step 7 checks again.
 7. After `bootstrap`, check the job with `launchctl print gui/<uid>/dev.hal.lmstudio`,
    check that `lms ps` lists 35B (27B appears only after a request names it), and check that
    `sysctl iogpu.wired_limit_mb` prints the expected value (57344 today).
 
 The LaunchAgent's job runs `lms-up.sh`, so a reload runs it at once. The wired-limit daemon
 is in `/Library/LaunchDaemons` and needs `sudo` (`admin`), which agents don't have. David
-runs that one: the same steps with `system/dev.hal.wired-limit` and
-`launchctl print system/dev.hal.wired-limit`, and the file replaced with `sudo`.
+runs that one, with `sudo` for every step that writes or calls `launchctl`: the live plist
+is `/Library/LaunchDaemons/dev.hal.wired-limit.plist`, the job is `system/dev.hal.wired-limit`,
+and the commands are `sudo launchctl bootout system/dev.hal.wired-limit`, then
+`sudo launchctl bootstrap system /Library/LaunchDaemons/dev.hal.wired-limit.plist`. Check it
+with `launchctl print system/dev.hal.wired-limit` and `sysctl iogpu.wired_limit_mb`, and
+restore the rollback copy the same way if a check fails.
 
 ### LM Studio residency policy and trial (VIL-539)
 
@@ -241,8 +255,10 @@ prior 27B residency and expiry behavior.
 On failure to discover, cold-load, preserve context, serve callers, or expire
 as planned, David stops the trial and waits for 27B requests to drain. Then:
 
-1. Restore the backup `lms-up.sh` (the dated copy from "Deploy `lms-up.sh`"), so the next
-   login pins both models again.
+1. Restore the backup `lms-up.sh` (the time-stamped copy from "Deploy `lms-up.sh`"). It
+   pins 27B under the old identifier `qwen3.8-27b`, which current callers don't use. To keep
+   the qualified ID after a fresh login, change that load line's identifier to
+   `qwen/qwen3.8-27b` (an unverified edit), and check `lms ps` after the next login.
 2. In the running server, unload any JIT instance of 27B and load it pinned:
    `lms load qwen/qwen3.8-27b --identifier qwen/qwen3.8-27b -c 233984 --parallel 2 -y`
    with no TTL. This exact command is unverified. The tested restore on 2026-12-13 used
