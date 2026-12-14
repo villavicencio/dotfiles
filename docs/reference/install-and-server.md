@@ -102,11 +102,11 @@ that no LaunchAgent was added. It also checks that a second run changes nothing.
 
 Three files decide which LM Studio models hal keeps in memory. They run from outside this
 repo and nothing installs them: `./install` and `dotbot-conf/*.yaml` don't touch them. The repo
-holds a copy of each, as they ran on 2026-12-13, so a change to them is a reviewed diff.
+holds a copy of each (the plists as they ran on 2026-12-13; the script as changed for VIL-539), so a change to them is a reviewed diff.
 
 | Tracked file | Live path on hal | Notes |
 |---|---|---|
-| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `hal`) | Byte for byte. It uses `$HOME`. |
+| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `hal`) | The tracked copy is what hal should run. It uses `$HOME`. |
 | `server/dev.hal.lmstudio.plist.in` | `/Users/<account>/Library/LaunchAgents/dev.hal.lmstudio.plist` | Template: `@HOME@` and `@BREW_PREFIX@` stand for the home directory and Homebrew prefix. |
 | `server/dev.hal.wired-limit.plist` | `/Library/LaunchDaemons/dev.hal.wired-limit.plist` | Byte for byte. It has no path to fill in. |
 
@@ -116,117 +116,110 @@ loads nothing, and `DOTFILES_DRY_RUN=1` stops `--out` writing. It exits non-zero
 argument or a failed write; `--help` lists the rules.
 
 To compare a tracked file with hal's live one, render it and `cmp` the result against the
-live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/hal` and
-`BREW_PREFIX=/opt/homebrew`, the output is byte-identical to the live plists, and
-`server/lms-up.sh` is byte-identical to the live script, so `cmp` prints nothing. A
-difference is drift made on hal and never tracked, or a reviewed change not yet applied.
+live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/<account>` (account `hal`) and
+`BREW_PREFIX` set to hal's Homebrew prefix, the output is byte-identical to the live plists.
+`server/lms-up.sh` was byte-identical to the live script when it was first tracked
+(2026-12-13). The tracked copy is what hal should run. A `cmp` difference is drift made on
+hal and never tracked, or a reviewed change not yet deployed. After the 27B-on-demand change
+(VIL-539) merges, the live script differs until the steps below are run.
 
-Activation steps (copying a file into place, reloading the job) come with the residency
-change that first needs them (VIL-539). This section records the baseline and nothing more.
+#### Activation steps
 
-### Proposed LM Studio residency trial (VIL-539)
+Not yet run on hal. The deploy runs as `hal` over `ssh hal-as-hal`.
 
-This is the proposed trial for the residency part of
-[VIL-539](https://linear.app/villavicencio/issue/VIL-539). David operates
-production LM Studio.
+**Deploy `lms-up.sh`.** Take the merged file from `origin/master`, not from a branch.
 
-#### Startup change and prerequisites
+1. Back up the live file to a copy whose name can't collide, so no deploy overwrites an
+   earlier backup, and check it: `BAK=$(mktemp ~/bin/lms-up.sh.bak.XXXXXX)`, then
+   `cp -p ~/bin/lms-up.sh "$BAK" && cmp ~/bin/lms-up.sh "$BAK"` (no output). Note `$BAK`.
+2. Write the merged file, from `git show origin/master:server/lms-up.sh` in a dotfiles clone
+   (as `david`, since `hal` doesn't run git there; see "One dotfiles clone on hal"), to a
+   path `hal` can read. Copy it to `~/bin/lms-up.sh.new`, not over the live file.
+3. On the staged copy, run `chmod 755 ~/bin/lms-up.sh.new`, `bash -n ~/bin/lms-up.sh.new`
+   and `cmp` against the merged file (no output from either). If a check fails, delete the
+   staged copy and stop; the live file is untouched.
+4. Rename it into place: `mv ~/bin/lms-up.sh.new ~/bin/lms-up.sh`.
 
-The November 24 ticket evidence shows that `dev.hal.lmstudio` runs
-`~/bin/lms-up.sh` at login and the script pins both models with parallelism 2.
-The observed loaded contexts were 262144 for `qwen3.6-35b-a3b` and 233984 for
-`qwen3.8-27b`. Preserve those effective contexts, model identities, and
-parallelism through startup, cold load, and rollback. The old script's
-`-c 131072` argument did not match the observed MLX contexts, so the argument
-alone cannot verify the effective settings.
+There is no reload. The script runs only at the next login of `hal`'s console session, so
+the deploy changes nothing in the running server. A 27B instance pinned by the old script
+stays loaded, and keeps its old identifier and settings, until it is unloaded. To switch
+it to on-demand, David waits for 27B requests to drain, finds the instance with `lms ps`,
+and unloads it with `lms unload <27B-identifier>` (check the argument against
+`lms unload --help`). Then `lms ps` lists only 35B, and the next request naming
+`qwen/qwen3.8-27b` loads it on demand. To roll back, copy the backup over
+`~/bin/lms-up.sh` and run `cmp` against the backup.
 
-Prefer tracking the current startup script first under
-[VIL-1065](https://linear.app/villavicencio/issue/VIL-1065). Then remove only the
-27B boot load from the reviewed tracked script, preserving the 35B pin and its
-startup path. As checked December 6 PT, VIL-1065 was Todo, its notes allowed
-either ordering, and dotfiles default head `412da20` had no tracked startup
-script or matching templates. The GitHub search for VIL-1065 returned no PR.
-Infrastructure needs to confirm the order and point to the reviewed baseline
-before a startup-script diff can be prepared. A residency-first order needs
-an owner-supplied, sanitized baseline and explicit custody of the reviewed
-diff for later tracking.
+The steps to reload a plist (`dev.hal.lmstudio` or `dev.hal.wired-limit`) are not written
+yet. They are tracked in [VIL-1665](https://linear.app/villavicencio/issue/VIL-1665). A
+change to `lms-up.sh` needs no reload, because the script runs at the next login.
 
-The candidate is native just-in-time (JIT) loading with inactivity auto-unload.
-A December 6 PT operator receipt for LM Studio 0.4.25+1 and CLI build
-`69d945a` recorded JIT enabled, the 3600-second JIT idle TTL enabled, and
-previous JIT model eviction enabled. Both explicit loads were idle at
-parallelism 2 with the contexts above and no TTL. Use the existing 3600-second
-setting for the trial. Check whether existing auto-eviction affects other JIT
-callers during model switches. Confirm the MLX runtime, downloaded 27B artifact
-and effective load defaults, and capture the 27B boot load and exact rollback
-invocation before deployment. The receipt covers configuration and CLI help.
-The live checks below establish model admission, context, expiry and rollback.
+### LM Studio residency policy and trial (VIL-539)
 
-The vendor documents catalog visibility for downloaded models with JIT enabled,
-idle expiry for JIT instances, and auto-eviction scoped to JIT instances.
-The pinned 35B model uses the existing explicit load path. A CLI load with an
-idle TTL would still load 27B immediately, so it cannot implement on-demand
-startup. The vendor's request-level TTL examples cover OpenAI-compatible and
-LM Studio REST requests. Use the existing server default as the candidate for
-the pilot's Anthropic-compatible path and verify that path on the installed
-runtime.
+hal runs two LM Studio models. Residency is decided in
+[VIL-539](https://linear.app/villavicencio/issue/VIL-539): 35B stays pinned, 27B loads
+on demand. David operates production LM Studio. The live checks below are still to run.
+
+| Model | How it loads | Settings |
+|---|---|---|
+| `qwen3.6-35b-a3b` | Pinned at login by `lms-up.sh` | Context 262144 (observed), parallel 2, no TTL |
+| `qwen/qwen3.8-27b` | On demand (JIT), on the first request that names it | Context 233984, parallel 4, TTL 3600 s |
+
+#### Policy
+
+- **35B.** `lms-up.sh` loads it only if `lms ps` doesn't list it, with `--parallel 2` and
+  `-c 131072`. An already-loaded 35B is accepted as is, whatever its settings: the check is
+  presence only. MLX ignores `-c` and fits the context itself, so the observed context is
+  262144.
+- **27B.** The script no longer loads it. LM Studio's global JIT setting loads it when a
+  request names `qwen/qwen3.8-27b` and unloads it after 3600 s with no request.
+  The JIT settings are `jitModelTTL.enabled` true, `ttlSeconds` 3600 and
+  `unloadPreviousJITModelOnLoad` true.
+- **Measured on 2026-12-13.** A request naming `qwen/qwen3.8-27b` on the Anthropic
+  Messages route cold-loaded it in about 25 s to first token, under the identifier
+  `qwen/qwen3.8-27b`. LM Studio fitted the context to 233984 and set parallel 4, not the 2
+  the old pinned load used. It unloaded 3600 s after its last request, and the server log
+  said `Unloading model qwen/qwen3.8-27b due to TTL expiration.`
+- **The short name falls back silently.** A request naming `qwen3.8-27b`, the old
+  identifier, while 27B isn't loaded was answered by 35B with no error. Every caller
+  must use `qwen/qwen3.8-27b`.
+- **Callers** ([VIL-1636](https://linear.app/villavicencio/issue/VIL-1636)). The overnight
+  pilot and Hermes delegation (both profiles) name `qwen/qwen3.8-27b`. At hal-pilot
+  `b47127d`, `runner.py` sets `WORKER_MODEL = "qwen/qwen3.8-27b"` and its preflight
+  requires exactly that ID in `GET /v1/models`. Atlas and Axiom use 35B. See
+  [Hermes commands](hermes-commands.md).
+
+The vendor documents catalog visibility for downloaded models with JIT enabled, idle
+expiry for JIT instances, and auto-eviction scoped to JIT instances.
 Sources checked 2026-12-07 01:31 UTC (December 6 PT).
 [JIT and model listing](https://lmstudio.ai/docs/developer/core/headless),
 [Idle TTL and Auto-Evict](https://lmstudio.ai/docs/developer/core/ttl-and-auto-evict),
 [Server settings](https://lmstudio.ai/docs/developer/core/server/settings),
 [Anthropic Messages](https://lmstudio.ai/docs/developer/anthropic-compat/messages).
 
-#### Caller evidence and trial checks
+#### Trial checks still to run
 
-Atlas and Axiom use 35B according to the November ticket evidence. Hermes
-delegation and the pilot use 27B. Syd's local configuration example also names
-27B. Check the configured Syd and delegation routes alongside the pilot, and
-include a 35B caller in the trial. See [Hermes commands](hermes-commands.md).
-
-- **Checked offline.** At hal-pilot default revision
-  `3c3b8ed82f78766b019f02ae9d0713ec105c8ae0`, `runner.py` gates on an exact
-  `qwen3.8-27b` entry from `GET /v1/models`. The worker uses the
-  Anthropic-compatible route and retains a 196608-token context cap,
-  32000-token output cap, disabled auto-compaction, and a 30-minute API timeout.
-  Executing the extracted preflight function against mock responses passed
-  five cases. The exact ID passed. A publisher-qualified ID alone, a 35B-only
-  catalog, an empty catalog, and a transport error all failed the gate.
-- **Planned transition to JIT.** In the approved trial window, David pauses
-  new 27B requests and waits for active requests to finish. If 27B is still
-  pinned, use `lms ps` to identify its exact loaded instance and confirm the
-  targeted argument with the installed `lms unload --help`. Unload that
-  instance with `lms unload <27B-key>` using the verified key. Confirm in
-  `lms ps` that 27B is absent and 35B is still pinned at context 262144
-  before allowing the discovery and cold-load checks.
-  [LM Studio CLI unload reference](https://lmstudio.ai/docs/cli/local-models/load#unload-models).
-- **Planned discovery and pilot check.** With `lms ps` showing 35B at context
-  262144 and 27B unloaded, capture the IDs from the authorized pilot's
-  `/v1/models` response and run its ordinary preflight. Check that the exact
-  27B ID is present and that discovery leaves it unloaded. Then run a bounded
-  pilot-path smoke that cold-loads the same ID via Anthropic Messages and
-  completes a representative tool-use turn without any fallback. Verify 27B
-  loaded at context 233984 and parallelism 2 and 35B stayed available. An ID
-  mismatch or a caller failure blocks rollout. If a pilot change is required,
-  route it as a separate hal-pilot ticket.
-- **Planned timing and expiry.** Record request start, model-load duration
-  from runtime logs if available, first token, end of request, and first
-  observation of unload. Report any unavailable timing separately and compare
-  cold with warm time to first token on the same short workload. Prove a
-  request before expiry renews the idle window and that a request in progress
-  is allowed to finish. Leave 27B idle through expiry, verify it disappears
-  from `lms ps` while the pilot can still discover it, then repeat one cold
-  request. Record repeated cold starts and timeout/retry behavior before
-  proposing a shorter or longer TTL. Actual cold-start time is pending.
-- **Planned 24-hour evidence.** During normal pilot and agent use, capture a
-  baseline and hourly samples through hour 24 with PT or UTC timestamps.
-  Include swap used from `sysctl vm.swapusage`, wired bytes from `vm_stat`
-  (using its reported page size), compressor stored and occupied bytes and
-  their ratio, and `lms ps` model size, context, TTL, and residency. Record
-  35B first-token latency at baseline and during ordinary use, 27B cold and
-  warm timing, and missed samples or workload interruptions. Compare end
-  swap to start (end must be no higher) and check every wired-memory sample
-  against the resident 35B size from `lms ps`. Report misses against the
-  ticket's criteria with their timestamps.
+- **Discovery and pilot check.** With `lms ps` showing 35B and 27B unloaded, capture the IDs
+  from the pilot's `/v1/models` response and run its ordinary preflight. Check that
+  `qwen/qwen3.8-27b` is present and that discovery leaves it unloaded. If a pilot change
+  is required, route it as a separate hal-pilot ticket.
+- **Renewal and in-flight requests.** Prove that a request before expiry renews the idle
+  window, and that a request in progress when the TTL would expire is allowed to finish.
+- **Expiry.** Leave 27B idle through expiry, verify it disappears from `lms ps` while the
+  pilot can still discover it, then repeat one cold request.
+- **Cold and warm.** Compare cold with warm time to first token on the same short workload.
+  Record request start, model-load duration from runtime logs if available, first
+  token, end of request, and first observation of unload. Report unavailable timing
+  separately. Record repeated cold starts and timeout and retry behavior before proposing
+  a shorter or longer TTL.
+- **24-hour evidence.** During normal pilot and agent use, capture a baseline and hourly
+  samples through hour 24 with PT or UTC timestamps. Include swap used from
+  `sysctl vm.swapusage`, wired bytes from `vm_stat` (using its reported page size),
+  compressor stored and occupied bytes and their ratio, and `lms ps` model size, context,
+  TTL, and residency. Record 35B first-token latency at baseline and during ordinary use,
+  27B cold and warm timing, and missed samples or workload interruptions. Compare end
+  swap to start (end must be no higher) and check every wired-memory sample against the
+  resident 35B size from `lms ps`. Report misses against the ticket's criteria with their
+  timestamps.
 
 [VIL-1116](https://linear.app/villavicencio/issue/VIL-1116) remains Backlog.
 Its future shared pilot/bench lock and before/after residency restoration are
@@ -237,14 +230,21 @@ prior 27B residency and expiry behavior.
 #### 27B-only rollback
 
 On failure to discover, cold-load, preserve context, serve callers, or expire
-as planned, David stops the trial and waits for 27B requests to drain. Restore
-the captured 27B entry for the next login and restore only the 27B instance
-using the captured artifact and original pinned load options. If a JIT instance
-is still loaded, identify and replace only that instance with the pinned 27B
-instance. Verify its exact API ID, context 233984, parallelism 2, no TTL,
-pilot preflight, and a short pilot-path request. Check 35B remains pinned at
-context 262144 and reachable through its normal route. This rollback uses the
-existing running LM Studio server and does not rerun the startup script.
+as planned, David stops the trial and waits for 27B requests to drain. Then:
+
+1. Restore the backup `lms-up.sh` (the copy `$BAK` from "Deploy `lms-up.sh`"). It
+   pins 27B under the old identifier `qwen3.8-27b`, which current callers don't use. To keep
+   the qualified ID after a fresh login, change that load line's identifier to
+   `qwen/qwen3.8-27b` (an unverified edit), and check `lms ps` after the next login.
+2. In the running server, unload any JIT instance of 27B and load it pinned:
+   `lms load qwen/qwen3.8-27b --identifier qwen/qwen3.8-27b -c 233984 --parallel 2 -y`
+   with no TTL. This exact command is unverified. The tested restore on 2026-12-13 used
+   the identifier `qwen3.8-27b`, before callers moved to `qwen/qwen3.8-27b`.
+3. Verify the API ID, context 233984, parallelism 2, no TTL, the pilot preflight, and a
+   short pilot-path request. Check 35B is still pinned and reachable through its normal
+   route.
+
+This uses the running LM Studio server and does not rerun the startup script.
 
 ### Reaching hal as `hal` (VIL-700)
 
