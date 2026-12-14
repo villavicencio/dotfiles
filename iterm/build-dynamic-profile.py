@@ -38,6 +38,10 @@ DROP_KEYS = {
     "Description",
     "Name",                     # set explicitly below
     "Guid",                     # set explicitly below
+    # iTerm2 bookkeeping it adds to a profile it loaded from DynamicProfiles;
+    # "Dynamic Profile Filename" is a machine path.
+    "Is Dynamic Profile",
+    "Dynamic Profile Filename",
     # Advanced Working Directory Settings — can carry paths
     "AWDS Pane Directory", "AWDS Pane Option",
     "AWDS Tab Directory", "AWDS Tab Option",
@@ -80,7 +84,19 @@ def jsonable(v):
 def main():
     with open(PLIST, "rb") as f:
         d = plistlib.load(f)
-    src = d["New Bookmarks"][0]  # the Default profile
+    # Select the profile by Guid, not by position: New Bookmarks[0] is whichever
+    # profile is first in the plist (the "Default" one on the MacBook), not
+    # necessarily Dotfiles.
+    bookmarks = d.get("New Bookmarks", [])
+    src = next((b for b in bookmarks if b.get("Guid") == DYNAMIC_GUID), None)
+    if src is None:
+        found = sorted(str(b.get("Name", "?")) for b in bookmarks)
+        print(
+            f"error: no profile with Guid {DYNAMIC_GUID} in {PLIST}; "
+            f"profiles present: {found}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     prof = {"Name": PROFILE_NAME, "Guid": DYNAMIC_GUID}
     for k in sorted(src):
         if k in DROP_KEYS:
