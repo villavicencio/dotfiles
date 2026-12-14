@@ -125,8 +125,7 @@ hal and never tracked, or a reviewed change not yet deployed. After the 27B-on-d
 
 #### Activation steps
 
-Not yet run on hal. The `launchctl` forms were checked against `man launchctl`, never run.
-Both procedures run as `hal` over `ssh hal-as-hal`, except the wired-limit daemon.
+Not yet run on hal. The deploy runs as `hal` over `ssh hal-as-hal`.
 
 **Deploy `lms-up.sh`.** Take the merged file from `origin/master`, not from a branch.
 
@@ -150,56 +149,9 @@ and unloads it with `lms unload <27B-identifier>` (check the argument against
 `qwen/qwen3.8-27b` loads it on demand. To roll back, copy the backup over
 `~/bin/lms-up.sh` and run `cmp` against the backup.
 
-**Reload the LaunchAgent plist.** Save the script below to a file and run it with `bash`
-from a dotfiles checkout of `origin/master`, as `hal`, with `BREW_PREFIX` set (the render
-stops without it, before anything live changes). It stops at the first failed step
-(`set -eu`). Nothing live changes until the staged plist passes `plutil -lint` and the
-backup passes `cmp`. If `bootout`, `bootstrap` or a check after it fails, it restores the
-backup and bootstraps that, then runs the same checks.
-
-```bash
-set -eu
-LIVE=$HOME/Library/LaunchAgents/dev.hal.lmstudio.plist
-JOB=gui/$(id -u)/dev.hal.lmstudio
-LMS=$HOME/.lmstudio/bin/lms
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/hal-lmstudio.XXXXXX")  # staged render, unique
-BAK=$(mktemp "$HOME/dev.hal.lmstudio.plist.bak.XXXXXX")   # rollback copy, unique
-check() {   # the job is loaded, the models and the wired limit are right
-  launchctl print "$JOB" >/dev/null &&
-  $LMS ps | grep -q qwen3.6-35b-a3b &&
-  [ "$(sysctl -n iogpu.wired_limit_mb)" = 57344 ]
-}
-rollback() {
-  cp -p "$BAK" "$LIVE.new" && mv "$LIVE.new" "$LIVE" &&
-  { launchctl bootout "$JOB" || true; } &&
-  launchctl bootstrap "gui/$(id -u)" "$LIVE" && check
-}
-helpers/render_hal_lmstudio.sh --out "$STAGE"
-plutil -lint "$STAGE/dev.hal.lmstudio.plist"        # before anything live changes
-cp -p "$LIVE" "$BAK"                                # one command per line: set -e
-cmp "$LIVE" "$BAK"                                  # doesn't stop on a failed && chain
-cp "$STAGE/dev.hal.lmstudio.plist" "$LIVE.new"
-cmp "$STAGE/dev.hal.lmstudio.plist" "$LIVE.new"
-mv "$LIVE.new" "$LIVE"
-{ launchctl bootout "$JOB" &&
-  ! launchctl print "$JOB" >/dev/null 2>&1 &&       # the old job is gone
-  launchctl bootstrap "gui/$(id -u)" "$LIVE" &&
-  check; } || { echo "reload failed; restoring $BAK" >&2
-     rollback || echo "rollback failed; bootstrap $BAK by hand" >&2; exit 1; }
-echo "reloaded; rollback copy: $BAK"
-```
-
-The `plutil -lint` line comes before the first `launchctl bootout`. The job runs
-`lms-up.sh`, so a reload runs it at once. `lms ps` should list 35B; 27B appears only after a
-request names it. If the rollback itself fails, the live plist is already the backup
-(`cmp "$LIVE" "$BAK"`), and David bootstraps it by hand.
-
-The wired-limit daemon is in `/Library/LaunchDaemons` and needs `sudo` (`admin`), which
-agents don't have, so David runs that one. Use the same script with these changes: `LIVE`
-is `/Library/LaunchDaemons/dev.hal.wired-limit.plist`; `JOB` is `system/dev.hal.wired-limit`;
-lint and stage `dev.hal.wired-limit.plist`; run `cp`, `mv`, `launchctl bootout` and
-`launchctl bootstrap system "$LIVE"` under `sudo`; and `check` becomes
-`launchctl print "$JOB" >/dev/null && [ "$(sysctl -n iogpu.wired_limit_mb)" = 57344 ]`.
+The steps to reload a plist (`dev.hal.lmstudio` or `dev.hal.wired-limit`) are not written
+yet. They are tracked in [VIL-1665](https://linear.app/villavicencio/issue/VIL-1665). A
+change to `lms-up.sh` needs no reload, because the script runs at the next login.
 
 ### LM Studio residency policy and trial (VIL-539)
 
