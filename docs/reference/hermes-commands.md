@@ -8,9 +8,9 @@ for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
 `zsh/functions.sh`. Each one decides when it is sourced whether to define its function. The
 user-facing table is in `README.md` ("Hermes agents").
 
-**Axiom was retired on 2026-12-14** (VIL-1674). `zsh/functions/axiom.sh` and Axiom's part of
-`_hal_console` are gone, and so are its Hermes profile, vault, feed mirror and Orca project.
-The notes below are about Atlas and Syd only.
+**Axiom was retired on 2026-12-14** (VIL-1674). `zsh/functions/axiom.sh` is gone and
+`_hal_console` now serves only `atlas`. Axiom's Hermes profile, vault, feed mirror, Orca project
+and project folder were removed separately. The notes below are about Atlas and Syd only.
 
 - **`atlas`** opens the agent that runs as hal's `hal` account: Atlas, Hermes's `default`
   profile. It has its own tmux socket and session, and its own Orca project on hal: a

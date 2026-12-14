@@ -183,7 +183,7 @@ on demand. David operates production LM Studio. The live checks below are still 
   identifier, while 27B isn't loaded was answered by 35B with no error. Every caller
   must use `qwen/qwen3.8-27b`.
 - **Callers** ([VIL-1636](https://linear.app/villavicencio/issue/VIL-1636)). The overnight
-  pilot and Hermes delegation (both profiles) name `qwen/qwen3.8-27b`. At hal-pilot
+  pilot and Hermes delegation (Atlas's profile) name `qwen/qwen3.8-27b`. At hal-pilot
   `b47127d`, `runner.py` sets `WORKER_MODEL = "qwen/qwen3.8-27b"` and its preflight
   requires exactly that ID in `GET /v1/models`. Atlas uses 35B. See
   [Hermes commands](hermes-commands.md).
