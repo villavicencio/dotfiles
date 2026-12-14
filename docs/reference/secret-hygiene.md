@@ -4,8 +4,8 @@ Moved out of the always-loaded `CLAUDE.md` on 2026-10-22 (VIL-402), word for wor
 for heading levels. `CLAUDE.md` keeps the one-line rules and points here.
 
 ## Secret hygiene
-**This repo is public.** Don't name David's employer or describe what his work agents are for
-(Axiom is just "the `axiom` profile"); the audit recipe in
+**This repo is public.** Don't name David's employer or describe what his work agents are for;
+the audit recipe in
 `docs/solutions/best-practices/public-repo-secret-audit-recipe-2026-05-06.md` greps for it.
 Gitleaks doesn't catch plain words. Seen 2026-10-21 on #234.
 

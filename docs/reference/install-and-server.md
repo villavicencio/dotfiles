@@ -183,9 +183,9 @@ on demand. David operates production LM Studio. The live checks below are still 
   identifier, while 27B isn't loaded was answered by 35B with no error. Every caller
   must use `qwen/qwen3.8-27b`.
 - **Callers** ([VIL-1636](https://linear.app/villavicencio/issue/VIL-1636)). The overnight
-  pilot and Hermes delegation (both profiles) name `qwen/qwen3.8-27b`. At hal-pilot
+  pilot and Hermes delegation (Atlas's profile) name `qwen/qwen3.8-27b`. At hal-pilot
   `b47127d`, `runner.py` sets `WORKER_MODEL = "qwen/qwen3.8-27b"` and its preflight
-  requires exactly that ID in `GET /v1/models`. Atlas and Axiom use 35B. See
+  requires exactly that ID in `GET /v1/models`. Atlas uses 35B. See
   [Hermes commands](hermes-commands.md).
 
 The vendor documents catalog visibility for downloaded models with JIT enabled, idle
@@ -248,7 +248,7 @@ This uses the running LM Studio server and does not rerun the startup script.
 
 ### Reaching hal as `hal` (VIL-700)
 
-`hal` is the service account Atlas, Axiom, LM Studio and MergeWren run in. Treat it as
+`hal` is the service account Atlas, LM Studio and MergeWren run in. Treat it as
 production. These SSH aliases reach hal as `david` or `hal`. They are machine-local, not
 tracked (`docs/reference/shell-and-path.md`): all of them in the personal Mac's
 `~/.ssh/config`, and `hal-as-hal` also in `david`'s `~/.ssh/config` on hal:
@@ -266,7 +266,7 @@ as `david`. Until then the alias is missing there, and that machine's key is not
 `authorized_keys`.
 
 `hal-svc` is also the name of an Orca environment, which is a different thing: the one the
-`atlas` and `axiom` launchers open their tabs on (`docs/reference/hermes-commands.md`). Those
+`atlas` launcher opens its tabs on (`docs/reference/hermes-commands.md`). Those
 tabs log in as `david` and run `sudo -u hal -i` (`zsh/functions/atlas.sh`).
 
 Rules:
@@ -274,9 +274,9 @@ Rules:
 - A Claude or Codex session that runs its own SSH commands as `hal` uses `hal-as-hal`, on the
   Mac and on hal alike. Never `hal-orca`, which is Orca's key, and never `hal-svc`, which
   needs David's password.
-- David's `atlas` and `axiom` launchers keep their path: an Orca tab on the `hal-svc`
+- David's `atlas` launcher keeps its path: an Orca tab on the `hal-svc`
   environment, which logs in as `david`, then `sudo -u hal -i` (`zsh/functions/atlas.sh`,
-  `zsh/functions/axiom.sh`, `docs/reference/hermes-commands.md`). VIL-700 doesn't change them.
+  `docs/reference/hermes-commands.md`). VIL-700 doesn't change it.
 - A Claude Code session also needs a permission rule for the alias (step 4 on the Mac, step 6
   on hal).
 - `hal-as-hal` is a full shell as `hal`. Read before you write, and avoid installs and
