@@ -23,7 +23,7 @@ the file on disk. Completing the fix requires turning custom-folder mode **off**
 |---|---|---|
 | `profile-dynamic.json` | The visual profile (colors, fonts, Shift+Enter mapping). A Dynamic Profile. | Auto-linked by Dotbot to `~/Library/Application Support/iTerm2/DynamicProfiles/dotfiles.json` |
 | `iterm2-app-keymap.json` | App-level bindings a Dynamic Profile **cannot** carry: `GlobalKeyMap` + `PointerActions`. Applied manually. | Not linked — see restore step below |
-| `build-dynamic-profile.py` | One-shot generator that produced the two JSON files from a live plist, stripping PII/session keys. Kept for provenance/audit. | — |
+| `build-dynamic-profile.py` | Generator that produces the two JSON files from a live plist: it picks the Dotfiles profile by its Guid and strips PII/session keys. See [Regenerating](#regenerating). | — |
 
 The profile applies automatically on the next machine: Dotbot links it, iTerm2
 reads the DynamicProfiles directory live, no restart needed.
@@ -82,6 +82,14 @@ ITERM_PLIST="$HOME/Library/Preferences/com.googlecode.iterm2.plist" \
   python3 iterm/build-dynamic-profile.py
 ```
 
-It drops identity/session keys, converts iTerm's non-finite `Infinity` values to
-finite numbers (strict-JSON compliance), and asserts both output files are free
-of `/Users/`, the machine hostname, and the owner's name before writing.
+It selects the profile whose `Guid` is `DFA17E00-D07F-11E5-DF17-DF17DF17DF17`,
+not the first profile in the plist (on a machine where another profile is the
+default, the first one is not Dotfiles). If no profile has that Guid it exits
+with an error that lists the profile names present, and writes nothing.
+
+It drops identity/session keys, plus the two keys iTerm2 adds to a profile it
+loaded from the DynamicProfiles folder (`Is Dynamic Profile` and
+`Dynamic Profile Filename`, a machine path). It converts iTerm's non-finite
+`Infinity` values to finite numbers (strict-JSON compliance), and asserts both
+output files are free of `/Users/`, the machine hostname, and the owner's name
+before writing.

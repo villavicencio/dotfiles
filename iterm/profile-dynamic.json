@@ -137,6 +137,7 @@
       "Blink Allowed": true,
       "Blinking Cursor": true,
       "Blur": false,
+      "Blur Radius": 43.94386000630328,
       "Bold Color": {
         "Alpha Component": 1.0,
         "Blue Component": 0.7490196228027344,
@@ -148,6 +149,12 @@
       "Character Encoding": 4,
       "Close Sessions On End": true,
       "Columns": 80,
+      "Cursor Blink Fade In Curve": 3,
+      "Cursor Blink Fade In Duration": 0.9,
+      "Cursor Blink Fade Out Curve": 3,
+      "Cursor Blink Fade Out Duration": 0.9,
+      "Cursor Blink Hidden Dwell": 0.5,
+      "Cursor Blink Visible Dwell": 0.5,
       "Cursor Boost": 0.0,
       "Cursor Color": {
         "Alpha Component": 1.0,
@@ -163,7 +170,10 @@
         "Green Component": 0.6980392336845398,
         "Red Component": 0.6705882549285889
       },
+      "Cursor Hidden When Unfocused": true,
       "Cursor Shadow": true,
+      "Cursor Smooth Blink": true,
+      "Cursor Smooth Slide": true,
       "Cursor Text Color": {
         "Alpha Component": 1.0,
         "Blue Component": 0.7490196228027344,
@@ -220,7 +230,7 @@
       "Minimum Contrast": 0.0,
       "Mouse Reporting": true,
       "Name": "Dotfiles",
-      "Non Ascii Font": "FiraCodeNF-Light 13",
+      "Non Ascii Font": "FiraCodeNerdFontComplete-Light 13",
       "Non-ASCII Anti Aliased": true,
       "Non-ASCII Ligatures": true,
       "Normal Font": "JetBrainsMonoNF-Light 13",
@@ -250,6 +260,7 @@
       },
       "Send Code When Idle": false,
       "Show Mark Indicators": false,
+      "Show Rich Tab Content": true,
       "Show Status Bar": false,
       "Silence Bell": true,
       "Smart Cursor Color": true,
@@ -288,6 +299,43 @@
       "Terminal Type": "xterm-256color",
       "Thin Strokes": 4,
       "Transparency": 0.0,
+      "Triggers": [
+        {
+          "action": "BounceTrigger",
+          "contentregex": "",
+          "disabled": 0,
+          "matchType": 0,
+          "name": "Claude Code Needs Input",
+          "parameter": "",
+          "partial": true,
+          "regex": "Do you want to proceed"
+        },
+        {
+          "action": "iTermEnterWorkgroupTrigger",
+          "contentregex": "",
+          "disabled": false,
+          "eventParams": {
+            "jobName": "claude"
+          },
+          "matchType": 113,
+          "parameter": "builtin.claudeCode",
+          "partial": false,
+          "regex": ""
+        },
+        {
+          "action": "iTermExitWorkgroupTrigger",
+          "contentregex": "",
+          "disabled": false,
+          "eventParams": {
+            "jobName": "claude",
+            "leaderOnly": true
+          },
+          "matchType": 114,
+          "parameter": "",
+          "partial": false,
+          "regex": ""
+        }
+      ],
       "Unicode Normalization": 0,
       "Unicode Version": 9,
       "Unlimited Scrollback": false,
