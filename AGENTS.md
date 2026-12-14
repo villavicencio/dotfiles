@@ -126,8 +126,8 @@ with a POSIX fallback.
 - **`~/.ssh/config`** — per-machine host aliases; not tracked.
 
 ### Secret hygiene
-**This repo is public.** Don't name David's employer or describe what his work agents are for
-(Axiom is just "the `axiom` profile"); the audit recipe in
+**This repo is public.** Don't name David's employer or describe what his work agents are for;
+the audit recipe in
 `docs/solutions/best-practices/public-repo-secret-audit-recipe-2026-05-06.md` greps for it.
 Gitleaks doesn't catch plain words. Seen 2026-10-21 on #234.
 
@@ -357,16 +357,16 @@ previews it. In short:
 Verify with `ci/server-profile-checks.sh static`. The full write-up (layers, overlays,
 `~/.zshenv` backup, CI's `macos-server` job) is in `docs/reference/install-and-server.md`.
 
-A Claude or Codex session that runs its own SSH commands as `hal` uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` and `axiom` launchers keep their path (Orca's `hal-svc` environment, then `sudo -u hal -i`). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in "Reaching hal as `hal`" in `docs/reference/install-and-server.md` (VIL-700).
+A Claude or Codex session that runs its own SSH commands as `hal` uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher keeps its path (Orca's `hal-svc` environment, then `sudo -u hal -i`). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in "Reaching hal as `hal`" in `docs/reference/install-and-server.md` (VIL-700).
 
 Once VIL-700's move is complete on hal (its `relink` step, run as `hal` with `DOTFILES_DRY_RUN=1`, says `done already`), `hal`'s dotfiles links point into `david`'s clone. Pull it as `david` (`ssh hal`); don't run git in it as `hal`, and don't give `hal` a `safe.directory` entry for it; don't run `./install` as `hal` from it until VIL-736. The steps, Atlas's hourly check and recovery are in "One dotfiles clone on hal" in `docs/reference/install-and-server.md`.
 
 ## Invariants & gotchas (do not "fix" these)
 
-- **`atlas`, `axiom` and `syd` (`zsh/functions/`) decide when sourced whether to exist.** `syd`
+- **`atlas` and `syd` (`zsh/functions/`) decide when sourced whether to exist.** `syd`
   (`hermes -p syd --tui "$@"`) is defined only where `~/.hermes/profiles/syd` exists, which is
-  the personal Mac. All three drop their function when a Hermes wrapper of the same name is in
-  `~/.local/bin`. `atlas` and `axiom` share `_hal_console` (`hal_console.sh`), which keys on a
+  the personal Mac. Both drop their function when a Hermes wrapper of the same name is in
+  `~/.local/bin`. `atlas` uses `_hal_console` (`hal_console.sh`), which keys on a
   local `hal` account, not on `orca` being on PATH (#229). Usage is in `README.md` ("Hermes agents"), and the details are in
   `docs/reference/hermes-commands.md`.
 

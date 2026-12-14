@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 
-# _hal_console — the shared body of `atlas` and `axiom`, the Hermes agents that
-# run as hal's `hal` account. Usage:
+# _hal_console — the body of `atlas`, the Hermes agent that runs as hal's `hal`
+# account. Usage:
 #
 #   _hal_console <name> <tab title> <project path suffix> <Orca environment> <console command...>
 #

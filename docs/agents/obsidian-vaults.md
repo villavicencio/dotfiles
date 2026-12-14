@@ -49,8 +49,8 @@ instructions (its `CLAUDE.md`/`AGENTS.md`, `## Vault`) name its section.
   - 17 vaults on 2026-11-11. 15 are on the standard, `hermes` is the standard plus
     `gridexplorer`, and `syd` has its own config and is outside Scribe's scope.
 - **Synced vaults (Syncthing ↔ VPS): only `hermes`** (David+Atlas — personal/feeds/brain/
-  TaskNotes) **and `axiom`** (work), until they migrate into the vault; both are served by
-  the single syncthing-hermes container. Project sections are Mac-local by design — do not
+  TaskNotes), until it migrates into the vault; it is served by
+  the single syncthing-hermes container (the `axiom` vault was retired 2026-12-14). Project sections are Mac-local by design — do not
   add shares for them unless asked.
 - **Projects that live on hal** (as `david`: `skills`, `bryancola.com`) write memory on hal,
   at `/Users/david/.claude/projects/<slug>/memory/`, which is a real folder there (hal has no
