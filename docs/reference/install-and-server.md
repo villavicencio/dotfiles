@@ -120,12 +120,16 @@ live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/<account>`
 `BREW_PREFIX` set to hal's Homebrew prefix, the output is byte-identical to the live plists.
 `server/lms-up.sh` was byte-identical to the live script when it was first tracked
 (2026-12-13). The tracked copy is what hal should run. A `cmp` difference is drift made on
-hal and never tracked, or a reviewed change not yet deployed. After the 27B-on-demand change
-(VIL-539) merges, the live script differs until the steps below are run.
+hal and never tracked, or a reviewed change not yet deployed. The 27B-on-demand change
+(VIL-539) merged as `f70c3a2` and was deployed on 2026-12-13 (see the steps below).
 
 #### Activation steps
 
-Not yet run on hal. The deploy runs as `hal` over `ssh hal-as-hal`.
+Run on hal on 2026-12-13 at 21:04 PT (2026-12-14 05:04 UTC), as `hal` over `ssh hal-as-hal`.
+The backup is `~/bin/lms-up.sh.bak.5Vf4BR` (the old baseline, sha256 starting `9839fbd0`).
+The live file's sha256 starts `19110e4f`, the same as `server/lms-up.sh` at `f70c3a2`. The
+script first ran at the LM Studio restart on 2026-12-14 08:35 PT (16:35 UTC), under "Trial
+results" below.
 
 **Deploy `lms-up.sh`.** Take the merged file from `origin/master`, not from a branch.
 
@@ -140,9 +144,11 @@ Not yet run on hal. The deploy runs as `hal` over `ssh hal-as-hal`.
    staged copy and stop; the live file is untouched.
 4. Rename it into place: `mv ~/bin/lms-up.sh.new ~/bin/lms-up.sh`.
 
-There is no reload. The script runs only at the next login of `hal`'s console session, so
-the deploy changes nothing in the running server. A 27B instance pinned by the old script
-stays loaded, and keeps its old identifier and settings, until it is unloaded. To switch
+There is no reload. The script runs only when the LaunchAgent starts (at the next login of `hal`'s
+console session, or when David kickstarts it), so the deploy changes nothing in the running
+server. A 27B instance pinned by the old script
+stays loaded, and keeps its old identifier and settings, until it is unloaded. (On
+2026-12-13 27B was already unloaded, so nothing needed unloading.) To switch
 it to on-demand, David waits for 27B requests to drain, finds the instance with `lms ps`,
 and unloads it with `lms unload <27B-identifier>` (check the argument against
 `lms unload --help`). Then `lms ps` lists only 35B, and the next request naming
@@ -151,13 +157,15 @@ and unloads it with `lms unload <27B-identifier>` (check the argument against
 
 The steps to reload a plist (`dev.hal.lmstudio` or `dev.hal.wired-limit`) are not written
 yet. They are tracked in [VIL-1665](https://linear.app/villavicencio/issue/VIL-1665). A
-change to `lms-up.sh` needs no reload, because the script runs at the next login.
+change to `lms-up.sh` needs no reload, because the script runs the next time the LaunchAgent
+starts.
 
 ### LM Studio residency policy and trial (VIL-539)
 
 hal runs two LM Studio models. Residency is decided in
 [VIL-539](https://linear.app/villavicencio/issue/VIL-539): 35B stays pinned, 27B loads
-on demand. David operates production LM Studio. The live checks below are still to run.
+on demand. David operates production LM Studio. The trial ran on 2026-12-14 and 2026-12-15;
+its results and the decisions it settled are below.
 
 | Model | How it loads | Settings |
 |---|---|---|
@@ -196,30 +204,147 @@ Sources checked 2026-12-07 01:31 UTC (December 6 PT).
 [Server settings](https://lmstudio.ai/docs/developer/core/server/settings),
 [Anthropic Messages](https://lmstudio.ai/docs/developer/anthropic-compat/messages).
 
-#### Trial checks still to run
+#### Memory gate for 27B requests
 
-- **Discovery and pilot check.** With `lms ps` showing 35B and 27B unloaded, capture the IDs
-  from the pilot's `/v1/models` response and run its ordinary preflight. Check that
-  `qwen/qwen3.8-27b` is present and that discovery leaves it unloaded. If a pilot change
-  is required, route it as a separate hal-pilot ticket.
-- **Renewal and in-flight requests.** Prove that a request before expiry renews the idle
-  window, and that a request in progress when the TTL would expire is allowed to finish.
-- **Expiry.** Leave 27B idle through expiry, verify it disappears from `lms ps` while the
-  pilot can still discover it, then repeat one cold request.
-- **Cold and warm.** Compare cold with warm time to first token on the same short workload.
-  Record request start, model-load duration from runtime logs if available, first
-  token, end of request, and first observation of unload. Report unavailable timing
-  separately. Record repeated cold starts and timeout and retry behavior before proposing
-  a shorter or longer TTL.
-- **24-hour evidence.** During normal pilot and agent use, capture a baseline and hourly
-  samples through hour 24 with PT or UTC timestamps. Include swap used from
-  `sysctl vm.swapusage`, wired bytes from `vm_stat` (using its reported page size),
-  compressor stored and occupied bytes and their ratio, and `lms ps` model size, context,
-  TTL, and residency. Record 35B first-token latency at baseline and during ordinary use,
-  27B cold and warm timing, and missed samples or workload interruptions. Compare end
-  swap to start (end must be no higher) and check every wired-memory sample against the
-  resident 35B size from `lms ps`. Report misses against the ticket's criteria with their
-  timestamps.
+The trial sent 27B requests only when this gate held. It is the rule for any deliberate
+27B load on hal.
+
+- **Before a request that loads 27B** (27B isn't in `lms ps`): `kern.memorystatus_vm_pressure_level`
+  is 1 (normal), and free plus inactive pages add up to at least 20 GB (pages times 16 KB).
+- **Before a request to an already loaded 27B:** pressure is 1 and swap free is at least
+  300 MB. It needs no new memory.
+- **Abort:** if pressure reaches 2 (warn) or swap free falls under 300 MB, unload only 27B
+  (`lms unload qwen/qwen3.8-27b`). Never touch 35B.
+
+Why inactive pages count: they are file cache the system can reclaim. After the LM Studio
+restart below, free pages alone sat near 0.3 GB while about 27 GB was inactive and
+`memory_pressure` reported 89% free. Free pages alone understate the headroom.
+
+Why swap free is not the gate: it measures spare room in swap files macOS has already sized,
+not free RAM. After the `fseventsd` restart below, macOS shrank the swap files (total 21504,
+14336, 12288, then 8192 MB) while old pages stayed in them. Swap free stayed near 1 GB (979 MB)
+with about 23 GB of RAM free. The first gate (swap free above about 4 GB) could not pass.
+The second (free RAM of at least 20 GB, 2026-12-14 08:32 PT / 16:32 UTC) passed before the
+restart but the load still tripped pressure 2, and after the restart free pages alone could
+not reach 20 GB. Inactive pages were added at 08:42 PT / 16:42 UTC. Swap free stays only
+as the abort limit.
+
+#### Trial results
+
+All times are 2026-12-14 unless marked. hal runs PT as PST (UTC-8). Figures come from
+[VIL-539](https://linear.app/villavicencio/issue/VIL-539)'s comment thread, except where a
+line says it was read on hal on 2026-12-15.
+
+- **First live checks stopped at the memory limit** (2026-12-13 21:04-21:12 PT,
+  05:04-05:12 UTC). Swap was 16649 of 17408 MB used, and pressure went to warn at 05:07:24 UTC, before 27B loaded.
+  A 35B request took 35.73 s to first token (3.35 s on 2026-12-13). 27B cold-loaded in 19.99 s
+  to first token. Swap free fell to 285 MB at 05:08:09 UTC, so only 27B was unloaded at
+  05:08:10 UTC. The warm, renewal and expiry checks did not run.
+- **`fseventsd` held about 21.5 GB.** PID 111 (root, running since the 2026-11-11 boot) was
+  21.5 GB resident. Logging `david` out of the console at 07:42 PT (15:42 UTC) did not
+  recover memory: pressure stayed at 2 and swap stayed near 11.4 of 12.3 GB. David then
+  restarted `fseventsd` (`sudo killall fseventsd`, the command as relayed; the ticket records
+  only the result). The new PID 80457 started at 08:28:57 PT (16:28:57 UTC) at 8-9 MB
+  resident, and pressure read 1 at every sample from 16:29:19 to 16:31:39 UTC. The cause of
+  the growth is not known; the ticket calls it a probable leak.
+- **A 27B load under the second gate was aborted** (08:33 PT / 16:33 UTC). The load
+  passed the gate (pressure 1, 20.9 GB free) and answered in 9.67 s to first token, but pressure read 2 at 16:33:13 UTC.
+  27B was unloaded at 16:33:51 UTC. Swap held at 7213 of 8192 MB.
+- **LM Studio restart** (08:35 PT / 16:35 UTC, David's one approved restart). It ran through
+  the LaunchAgent, so the new `lms-up.sh` ran for the first time: `lms daemon down` as `hal`,
+  then `launchctl kickstart gui/$(id -u)/dev.hal.lmstudio`. The script loaded 35B only (parallel 2,
+  no TTL) in 7.28 s, with no retry. A 35B request then took 0.31 s to first token, against
+  35.73 s under pressure the night before. After it: swap 4507 of 6144 MB used (down from
+  7213 of 8192 MB), pressure 1, compressor stored 428,657 pages (down from 1,351,050). The
+  roughly 20 GB `node` helper is the 35B model's host process, not a leak.
+- **27B checks under the final gate** (all four passed):
+
+| Check | Time (PT / UTC) | Result |
+|---|---|---|
+| Cold load | 08:42:52 / 16:42:52 | Gate: pressure 1, 28.4 GB free plus inactive. First token +11.10 s. No abort. |
+| Warm | 08:43:24 / 16:43:24 | First token +0.62 s. 27B at context 233984, parallel 4, TTL 60m / 1h. |
+| Renewal | 08:53:31 / 16:53:31 | TTL read 50m before the request and 60m after. First token +0.65 s. |
+| Expiry | 09:53:31 / 17:53:31 | Server log: `Unloading model qwen/qwen3.8-27b due to TTL expiration.` Exactly 3600 s after the renewal, so the TTL counts from the last request. |
+| Pilot preflight after expiry | 09:53:33 / 17:53:33 | `GET /v1/models` lists `qwen/qwen3.8-27b` while it is unloaded, so the preflight is true. |
+| 35B after expiry | 09:53:33 / 17:53:33 | HTTP 200, first token +2.32 s, answered by `qwen3.6-35b-a3b`. |
+
+  The abort guard wrote no stop line. The 2.32 s is slower than the 0.31 s after the restart, and its cause is not
+  explained; the per-process figure below does not account for it.
+- **Cold-load first-token times so far:** 25.35 s (2026-12-13 11:40 PT, swap heavy),
+  19.99 s (2026-12-13 21:07 PT, under pressure), 9.67 s (16:33 UTC) and 11.10 s (16:42 UTC,
+  after the restart). They were not run as a controlled series.
+- **Per-process `CMPRS` in `top` is unreliable for the model.** At 09:54:33 PT (17:54:33 UTC)
+  `top` showed the 35B helper (PID 89126) at 20G MEM and 20G CMPRS. The whole system's
+  compressor stored about 5.6 GB (343,442 pages) in about 2.7 GB, and swap used was 4324 MB.
+  So 20 GB of that helper's memory cannot be in the compressor or in swap. Judge the model's
+  memory by system-wide compressor pages, swap used and the pressure level.
+- **Axiom's LM Studio token and a second restart** (2026-12-15 09:02 PT). It was
+  reported that the axiom LM Studio API token was removed and LM Studio was restarted through
+  the LaunchAgent, and that 35B then answered in 1.8 s. Not re-run here. On
+  hal, read 2026-12-15 09:06 PT: the backup `permissions-store.json.pre-axiom-removal-20261215-090250`
+  exists in `/Users/<account>/.lmstudio/.internal/`, and the server log has a 35B `Loading model`
+  line at 09:02:56 PT.
+
+#### 24-hour sampler
+
+`/Users/<account>/runs/vil539/sampler.sh` (account `hal`, in no repo) wrote one sample an hour to
+`sampler-20261214.log` beside it: 25 samples, from 2026-12-14 08:41:54 PT (16:41:54 UTC)
+to 2026-12-15 08:42:08 PT (16:42:08 UTC). Re-read from the log on 2026-12-15 09:06 PT:
+
+- Pressure level is 1 (normal) in all 25 samples.
+- Swap used: 4507.38 MB in sample 1 and 3643.62 MB in sample 25. Swap total was 6144 MB in
+  sample 1 and 5120 MB from sample 2. It never rose from one sample to the next.
+- Wired pages: 230127 to 276860 pages, about 3.5 to 4.2 GiB, in every sample. 35B is
+  20.43 GB in `lms ps`.
+- `lms ps` lists only `qwen3.6-35b-a3b` (20.43 GB, context 262144, parallel 2, no TTL) in
+  every sample, except sample 2 (09:41 PT), which also lists 27B with TTL `12m / 1h` from the
+  live checks.
+- The console line is `hal console 2026-11-11 09:42` and nothing else, in all 25.
+- Memory free was 89-92% except 62% in sample 2 (27B loaded) and 77% in samples 20-22
+  (03:42, 04:42 and 05:42 PT on 2026-12-15). In those three the compressor stored about
+  825,000 pages at ratio 1.17-1.18, and it was back to about 190,000 pages by sample 23.
+  LM Studio's server log shows no inference request between 03:42 and 05:42 PT, only the
+  sampler's own `lms` calls and unauthenticated `GET /api/v1/models` polls. The cause of
+  the dip was not identified, and the overnight pilot's own log was not readable.
+- **It was a nearly idle day, not a heavy load.** After the live checks ended (09:54 PT on
+  2026-12-14) the server log has one inference request before the last sample (06:38:22 PT,
+  35B) and one more at 09:02:10 PT, after it. So the end-swap-no-higher result
+  below was not tested under normal pilot and agent load.
+
+#### Console sessions
+
+`who | grep console` on hal lists only `hal` (read 2026-12-15 09:06 PT). These accounts are
+decided:
+
+| Account | Console session | Reason |
+|---|---|---|
+| `hal` | Stays logged in | LM Studio's LaunchAgent `dev.hal.lmstudio` runs in `hal`'s GUI session (`gui/503`) and runs `lms-up.sh` at login, so LM Studio lives in that session. |
+| `david` | Logged out when not in use | A GUI session holds memory (about 7.6 GB resident on 2026-12-14). SSH and Orca sessions keep working after the logout, as on 2026-12-14. |
+| `admin` | Stays logged out | It is the sudo account, so a console session is a security risk as well as a memory cost. `who | grep -c '^admin .*console'` prints 0. |
+
+#### `iogpu.wired_limit_mb`
+
+`iogpu.wired_limit_mb` is 57344 (56 GB), read on 2026-11-24 and 2026-12-13 and again on
+2026-12-15 at 09:06 PT. It was not changed. The ticket records no separate review of it. In
+the 25 samples wired memory stayed near 4 GiB, far below the limit, so the limit did not bind.
+A new value would go in `/Library/LaunchDaemons/dev.hal.wired-limit.plist`, not only in a
+one-off `sysctl`.
+
+#### Done means of VIL-539
+
+| Done means | Verdict | Evidence |
+|---|---|---|
+| Wired memory is at least the resident model's size in every sample | Not met | Wired was about 3.5-4.2 GiB in all 25 samples against 20.43 GB for 35B. MLX weights are not counted as wired, so this target cannot be met with 35B as it runs. |
+| Swap used in the last sample is no higher than in the first | Met | 3643.62 MB in sample 25, 4507.38 MB in sample 1. Caveat: a nearly idle day, see "24-hour sampler". Sample 1 was taken after the `fseventsd` and LM Studio restarts, not at the 2026-11-24 level of 19.9 GB. |
+| `who \| grep console` lists only the accounts this doc names, each with its reason | Met | Only `hal` on 2026-12-15 09:06 PT, and in all 25 samples. The table above names `hal`, `david` and `admin`, each with its reason. |
+| `who \| grep -c '^admin .*console'` prints 0 | Met | Printed 0 on 2026-12-15 at 09:06 PT. |
+| `grep -n "lms-up"` on `master` prints the section that records the resident model, TTLs, `iogpu.wired_limit_mb` and the console sessions | Met when this change is on `master` | These sections hold all four. |
+
+#### Checks not run
+
+These were in the original plan and did not happen: a request still in progress when the
+TTL expires (whether it finishes); a controlled series of repeated cold starts; and timeout
+and retry behavior. No change to the 3600 s TTL is proposed.
 
 [VIL-1116](https://linear.app/villavicencio/issue/VIL-1116) remains Backlog.
 Its future shared pilot/bench lock and before/after residency restoration are
