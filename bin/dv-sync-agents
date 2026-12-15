@@ -135,15 +135,38 @@ src="${inst#*$'\t'}"
 { [ ! -e "$TARGET" ] || [ -d "$TARGET" ]; } || fail "$TARGET exists and is not a directory"
 mkdir -p "$SKILLS" || fail "cannot create $SKILLS"
 
-# One run at a time (the LaunchAgent and dv-update can overlap).
-if ! mkdir "$LOCK" 2>/dev/null; then
-  lpid="$(cat "$LOCK/pid" 2>/dev/null || true)"
-  if [ -n "$lpid" ] && kill -0 "$lpid" 2>/dev/null; then exit 0; fi
-  rm -rf "${SKILLS:?}/.dv-sync.lock"
-  mkdir "$LOCK" 2>/dev/null || exit 0
+# One run at a time (the LaunchAgent and dv-update can overlap). The lock is a hard link to
+# this run's pid file, so it appears with its pid in one atomic step, and `ln` fails if it
+# exists. A holder whose pid is missing, unreadable or alive is never displaced: this run
+# exits 0 and copies nothing. A lock whose pid is provably dead is taken over under a
+# second lock of the same kind (GUARD), by renaming it away before deleting it.
+GUARD="$SKILLS/.dv-sync.takeover"
+PIDFILE="$SKILLS/.dv-sync.pid.$$"
+STAGED=0
+# shellcheck disable=SC2329  # called from the EXIT trap
+release() { # remove a link only if it is this run's pid file
+  if [ -e "$1" ] && [ "$1" -ef "$PIDFILE" ]; then rm -f "$1"; fi
+}
+# shellcheck disable=SC2329
+cleanup() {
+  release "$LOCK"; release "$GUARD"
+  rm -f "$PIDFILE"
+  if [ "$STAGED" = 1 ]; then rm -rf "${SKILLS:?}/.dv-sync-staging"; fi
+}
+trap cleanup EXIT
+echo $$ > "$PIDFILE" || exit 0
+if ! ln "$PIDFILE" "$LOCK" 2>/dev/null; then
+  holder="$(cat "$LOCK" 2>/dev/null || true)"
+  case "$holder" in ''|*[!0-9]*) exit 0 ;; esac
+  if kill -0 "$holder" 2>/dev/null; then exit 0; fi
+  ln "$PIDFILE" "$GUARD" 2>/dev/null || exit 0
+  # Only a takeover (under GUARD) or its dead owner could change this lock, so re-reading
+  # it here still names the dead holder; anything else means leave it.
+  [ "$(cat "$LOCK" 2>/dev/null || true)" = "$holder" ] || exit 0
+  mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null || exit 0
+  rm -f "$LOCK.stale.$$"
+  ln "$PIDFILE" "$LOCK" 2>/dev/null || exit 0
 fi
-echo $$ > "$LOCK/pid"
-trap 'rm -rf "${SKILLS:?}/.dv-sync.lock" "${SKILLS:?}/.dv-sync-staging"' EXIT
 
 src_hash="$(tree_hash "$src")" || fail "cannot hash $src"
 
@@ -158,6 +181,7 @@ fi
 # Stage, verify.
 rm -rf "${SKILLS:?}/.dv-sync-staging"
 mkdir "$STAGING" || fail "cannot create $STAGING"
+STAGED=1
 cp -R "$src/." "$STAGING/" || fail "copy from $src failed; live copy untouched"
 rm -f "$STAGING/.in_use"
 [ -f "$STAGING/scripts/dv_latest_check.py" ] || fail "staged copy has no scripts/dv_latest_check.py; live copy untouched"

@@ -127,6 +127,32 @@ refuse "symlinked-dir-in-source" src_symlink
 refuse "symlinked-file-in-source" file_symlink
 refuse "missing-checker" no_checker
 
+# 6b. The lock: a holder that is not provably dead is never displaced, and nothing of its is touched.
+lockcase() { # name holder-content : a new release is waiting; the lock holder's staging must survive
+  local name="$1" content="$2" LV snap
+  mkhome "l-$name" 1.0.0; run
+  LV="$H/.agents/skills/dv"; newrelease
+  snap="$(tree "$LV")|$(cat "$LV/.dv-sync")"
+  printf '%s' "$content" > "$H/.agents/skills/.dv-sync.lock"
+  mkdir -p "$H/.agents/skills/.dv-sync-staging"; echo mine > "$H/.agents/skills/.dv-sync-staging/holder"
+  run
+  ok "lock $name: exit 0, silent, nothing copied" '[ $RC -eq 0 ] && [ -z "$OUT" ] && [ "$(tree "$LV")|$(cat "$LV/.dv-sync")" = "$snap" ]'
+  ok "lock $name: lock and the holder's staging untouched" '[ "$(cat "$H/.agents/skills/.dv-sync.lock")" = "$content" ] && [ "$(cat "$H/.agents/skills/.dv-sync-staging/holder")" = mine ]'
+  # an early failure of a run that never got the lock must not remove them either
+  no_entry; run
+  ok "lock $name: a run that fails early leaves them too" '[ -f "$H/.agents/skills/.dv-sync.lock" ] && [ -f "$H/.agents/skills/.dv-sync-staging/holder" ] && [ "$(tree "$LV")|$(cat "$LV/.dv-sync")" = "$snap" ]'
+}
+lockcase "empty" ""
+lockcase "live-pid" "$$"
+lockcase "garbage" "not-a-pid"
+# A lock held by a dead pid is taken over, and only this run's own lock and staging are removed.
+mkhome "l-dead" 1.0.0; run; newrelease
+DEAD="$(sh -c 'echo $$')"
+printf '%s' "$DEAD" > "$H/.agents/skills/.dv-sync.lock"
+run
+ok "lock dead-pid: taken over and copied" '[ $RC -eq 0 ] && grep -q "^version=2.0.0$" "$H/.agents/skills/dv/.dv-sync"'
+ok "lock dead-pid: no lock, guard, pid file or stale file left" '[ -z "$(find "$H/.agents/skills" -maxdepth 1 -name ".dv-sync.*" | head -n1)" ]'
+
 # 7. A hand copy (no marker) is moved to a dated backup, never deleted.
 mkhome c 1.0.0
 mkdir -p "$H/.agents/skills/dv/skills/old"; echo "hand" > "$H/.agents/skills/dv/skills/old/SKILL.md"
@@ -169,8 +195,13 @@ mkhome g 1.0.0
 if [ "$(uname -s)" = Darwin ]; then
   OUT="$(DOTFILES_DRY_RUN=1 "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
   ok "installer dry run changes nothing" '[ $RC -eq 0 ] && [ ! -e "$H/Library/LaunchAgents" ] && [ ! -e "$H/.local" ]'
-  printf '%s\n' '#!/bin/sh' 'echo "launchctl $*" >> "$LAUNCHCTL_LOG"' > "$STUB/launchctl"; chmod +x "$STUB/launchctl"
-  LAUNCHCTL_LOG="$T/launchctl.log"; export LAUNCHCTL_LOG
+  printf '%s\n' '#!/bin/sh' 'echo "launchctl $*" >> "$LAUNCHCTL_LOG"' \
+    'case "$1" in' \
+    '  print) [ -f "$LOADED" ] ;;' \
+    '  bootstrap) : > "$LOADED" ;;' \
+    '  bootout) [ -z "${BOOTOUT_FAIL:-}" ] || exit 5; rm -f "$LOADED" ;;' \
+    'esac' > "$STUB/launchctl"; chmod +x "$STUB/launchctl"
+  LAUNCHCTL_LOG="$T/launchctl.log"; LOADED="$T/loaded"; export LAUNCHCTL_LOG LOADED
   OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
   P="$H/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist"
   ok "installer: writes a plist that plutil accepts" '[ $RC -eq 0 ] && plutil -lint "$P" >/dev/null'
@@ -178,6 +209,26 @@ if [ "$(uname -s)" = Darwin ]; then
   ok "installer: bootstraps the job" 'grep -q "bootstrap gui/.* $P" "$LAUNCHCTL_LOG"'
   OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew --uninstall 2>&1)"
   ok "uninstall removes plist, scripts and link" '[ ! -e "$P" ] && [ ! -e "$H/Library/Application Support/dv-sync-agents" ] && [ ! -L "$H/.local/bin/dv-update" ]'
+  ok "uninstall (job loaded) boots it out" '[ ! -e "$LOADED" ]'
+  # Ownership: a foreign link, a symlinked application folder, a stray file, a failing bootout.
+  AD="$H/Library/Application Support/dv-sync-agents"
+  mkhome h 1.0.0; mkdir -p "$H/.local/bin"; ln -s /somewhere/else "$H/.local/bin/dv-update"; rm -f "$LOADED"
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "install refuses a link pointing elsewhere, writes nothing" '[ $RC -ne 0 ] && [ "$(readlink "$H/.local/bin/dv-update")" = /somewhere/else ] && [ ! -e "$AD" ] && [ ! -e "$H/Library/LaunchAgents" ] && [ ! -e "$LOADED" ]'
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew --uninstall 2>&1)"; RC=$?
+  ok "uninstall leaves a foreign link and says so" '[ $RC -eq 0 ] && [ "$(readlink "$H/.local/bin/dv-update")" = /somewhere/else ] && case "$OUT" in *"left "*"not the link"*) true ;; *) false ;; esac'
+  mkhome i 1.0.0; AD="$H/Library/Application Support/dv-sync-agents"; mkdir -p "$H/Library/Application Support" "$T/appdir-target"; ln -s "$T/appdir-target" "$AD"
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "install refuses a symlinked application folder" '[ $RC -ne 0 ] && [ -z "$(ls -A "$T/appdir-target")" ] && [ ! -e "$H/Library/LaunchAgents" ]'
+  mkhome j 1.0.0; AD="$H/Library/Application Support/dv-sync-agents"; DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew >/dev/null 2>&1
+  echo keep > "$AD/notes.txt"
+  OUT="$(BOOTOUT_FAIL=1 DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew --uninstall 2>&1)"; RC=$?
+  ok "uninstall fails and removes nothing when a loaded job will not unload" '[ $RC -ne 0 ] && [ -f "$H/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist" ] && [ -x "$AD/dv-update" ] && [ -L "$H/.local/bin/dv-update" ]'
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew --uninstall 2>&1)"; RC=$?
+  ok "uninstall removes its two files, keeps the folder and names a stray file" '[ $RC -eq 0 ] && [ ! -e "$AD/dv-update" ] && [ ! -e "$AD/dv-sync-agents" ] && [ "$(cat "$AD/notes.txt")" = keep ] && case "$OUT" in *"notes.txt"*) true ;; *) false ;; esac'
+  mkhome k 1.0.0; rm -f "$LOADED"
+  OUT="$(BOOTOUT_FAIL=1 DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew --uninstall 2>&1)"; RC=$?
+  ok "uninstall of a job that is not loaded is not a failure" '[ $RC -eq 0 ]'
 fi
 
 echo "dv-sync-agents-checks: $pass passed, $fail failed"

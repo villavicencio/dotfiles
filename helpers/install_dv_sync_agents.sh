@@ -63,10 +63,24 @@ if [ "$mode" = uninstall ]; then
     echo "[dry-run] would unload $LABEL and remove $PLIST, $LINK and $APPDIR"
     exit 0
   fi
-  "$LAUNCHCTL" bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+  # A job that is loaded must unload before anything is removed; one that isn't is fine.
+  if "$LAUNCHCTL" print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+    "$LAUNCHCTL" bootout "$DOMAIN/$LABEL" || { echo "Error: $LABEL is loaded and launchctl bootout failed; nothing removed" >&2; exit 1; }
+  fi
   rm -f "$PLIST"
-  [ ! -L "$LINK" ] || rm -f "$LINK"
-  rm -rf "$APPDIR"
+  if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$APPDIR/dv-update" ]; then
+    rm -f "$LINK"
+  elif [ -e "$LINK" ] || [ -L "$LINK" ]; then
+    echo "left $LINK: it is not the link this installer made"
+  fi
+  if [ -L "$APPDIR" ]; then
+    echo "left $APPDIR: it is a symlink"
+  elif [ -d "$APPDIR" ]; then
+    rm -f "$APPDIR/dv-sync-agents" "$APPDIR/dv-update"
+    if ! rmdir "$APPDIR" 2>/dev/null; then
+      echo "left $APPDIR: it holds other files: $(find "$APPDIR" -mindepth 1 -maxdepth 1 -exec basename {} \; | tr '\n' ' ')"
+    fi
+  fi
   echo "removed $LABEL (the copy in ~/.agents/skills/dv, its backups and the logs are left)"
   exit 0
 fi
@@ -82,7 +96,12 @@ fi
 for d in "$PLIST" "$APPDIR/dv-sync-agents" "$APPDIR/dv-update"; do
   if [ -L "$d" ]; then echo "Error: $d is a symlink; refusing to write over it" >&2; exit 1; fi
 done
-if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then echo "Error: $LINK exists and is not a link; leaving it" >&2; exit 1; fi
+if [ -L "$APPDIR" ]; then echo "Error: $APPDIR is a symlink; refusing to write through it" >&2; exit 1; fi
+if [ -e "$LINK" ] || [ -L "$LINK" ]; then
+  if [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" != "$APPDIR/dv-update" ]; then
+    echo "Error: $LINK exists and is not this installer's link; leaving it" >&2; exit 1
+  fi
+fi
 
 mkdir -p "$APPDIR" "$home/Library/LaunchAgents" "$home/Library/Logs" "$home/.local/bin" || exit 1
 for f in dv-sync-agents dv-update; do
