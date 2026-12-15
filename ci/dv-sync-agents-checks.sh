@@ -160,15 +160,15 @@ mkhome f 1.0.0
 OUT="$(HOME="$H" PATH="/usr/bin:/bin" DV_SYNC_CHECK_CMD="$STUB/check" "$UPDATE" 2>&1)"; RC=$?
 ok "dv-update: no claude, still syncs" '[ $RC -eq 0 ] && [ -f "$H/.agents/skills/dv/.dv-sync" ]'
 
-# 9. The installer: render, dry run, and (macOS only) an install under a fake HOME with a stub launchctl.
+# 9. The installer: render everywhere; dry run, install and uninstall on macOS only (it refuses other systems), under a fake HOME with a stub launchctl.
 PL="$("$INSTALLER" --home /home/x --brew-prefix /brew --render)"
 ok "render fills both placeholders" 'case "$PL" in *@HOME@*|*@BREW_PREFIX@*) false ;; *"/home/x/Library/Application Support/dv-sync-agents/dv-sync-agents"*"/brew/bin"*) true ;; *) false ;; esac'
 ok "render sets RunAtLoad, a daily calendar entry and a quiet job" 'case "$PL" in *RunAtLoad*StartCalendarInterval*DV_SYNC_QUIET*|*DV_SYNC_QUIET*RunAtLoad*StartCalendarInterval*) true ;; *) false ;; esac'
 ok "render refuses a relative home" '! "$INSTALLER" --home rel --brew-prefix /brew --render >/dev/null 2>&1'
 mkhome g 1.0.0
-OUT="$(DOTFILES_DRY_RUN=1 "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
-ok "installer dry run changes nothing" '[ $RC -eq 0 ] && [ ! -e "$H/Library/LaunchAgents" ] && [ ! -e "$H/.local" ]'
 if [ "$(uname -s)" = Darwin ]; then
+  OUT="$(DOTFILES_DRY_RUN=1 "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "installer dry run changes nothing" '[ $RC -eq 0 ] && [ ! -e "$H/Library/LaunchAgents" ] && [ ! -e "$H/.local" ]'
   printf '%s\n' '#!/bin/sh' 'echo "launchctl $*" >> "$LAUNCHCTL_LOG"' > "$STUB/launchctl"; chmod +x "$STUB/launchctl"
   LAUNCHCTL_LOG="$T/launchctl.log"; export LAUNCHCTL_LOG
   OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
