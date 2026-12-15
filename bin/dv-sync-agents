@@ -22,7 +22,6 @@ SKILLS="$HOME/.agents/skills"
 TARGET="$SKILLS/dv"
 STAGING="$SKILLS/.dv-sync-staging"
 ASIDE="$SKILLS/.dv-sync-old"
-LOCK="$SKILLS/.dv-sync.lock"
 # Hand copies are moved outside ~/.agents/skills so an app scanning it never sees a second dv.
 BACKUPS="$HOME/.agents/dv-backups"
 PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"
@@ -135,29 +134,12 @@ src="${inst#*$'\t'}"
 { [ ! -e "$TARGET" ] || [ -d "$TARGET" ]; } || fail "$TARGET exists and is not a directory"
 mkdir -p "$SKILLS" || fail "cannot create $SKILLS"
 
-# One run at a time (the LaunchAgent and dv-update can overlap): a mkdir lock, removed by the
-# EXIT trap. A lock directory older than 30 minutes belongs to a dead run: it is removed (and
-# logged) and the run goes on. A fresh lock means another run is working: log it and exit 0.
-LOCKED=0
 STAGED=0
 # shellcheck disable=SC2329  # called from the EXIT trap
 cleanup() {
-  if [ "$LOCKED" = 1 ]; then rmdir "${SKILLS:?}/.dv-sync.lock" 2>/dev/null; fi
   if [ "$STAGED" = 1 ]; then rm -rf "${SKILLS:?}/.dv-sync-staging"; fi
 }
 trap cleanup EXIT
-if ! mkdir "$LOCK" 2>/dev/null; then
-  [ -d "$LOCK" ] || fail "cannot create the lock $LOCK"
-  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
-    rm -rf "${SKILLS:?}/.dv-sync.lock"
-    log "removed a stale lock (older than 30 minutes): $LOCK"
-    mkdir "$LOCK" 2>/dev/null || fail "cannot create the lock $LOCK"
-  else
-    log "another run holds the lock $LOCK; exiting"
-    exit 0
-  fi
-fi
-LOCKED=1
 
 src_hash="$(tree_hash "$src")" || fail "cannot hash $src"
 

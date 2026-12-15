@@ -13,7 +13,9 @@
 # ~/Library/Application Support/dv-sync-agents/ (the job runs from a copy, so a branch switch
 # here can't break it), links ~/.local/bin/dv-update to that copy, writes
 # ~/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist (runs at load and daily at
-# 09:17 local time) and (re)loads it. DOTFILES_DRY_RUN=1 prints what would happen and changes nothing.
+# 09:17 local time) and (re)loads it. An ownership marker records what this installer created.
+# Existing targets require that marker and matching content (scripts must also be executable);
+# anything else is refused, never overwritten. DOTFILES_DRY_RUN=1 previews.
 # DV_SYNC_LAUNCHCTL overrides launchctl (for tests).
 set -uo pipefail
 
@@ -53,6 +55,7 @@ if [ "$mode" = render ]; then render; exit $?; fi
 APPDIR="$home/Library/Application Support/dv-sync-agents"
 PLIST="$home/Library/LaunchAgents/$LABEL.plist"
 LINK="$home/.local/bin/dv-update"
+MARKER="$APPDIR/.dv-sync-installer"
 DOMAIN="gui/$(id -u)"
 
 [ "$(uname -s)" = Darwin ] || { echo "Error: the LaunchAgent is for the personal MacBook only (this is $(uname -s))" >&2; exit 1; }
@@ -67,18 +70,60 @@ for d in "$PLIST" "$APPDIR/dv-sync-agents" "$APPDIR/dv-update"; do
   if [ -L "$d" ]; then echo "Error: $d is a symlink; refusing to write over it" >&2; exit 1; fi
 done
 if [ -L "$APPDIR" ]; then echo "Error: $APPDIR is a symlink; refusing to write through it" >&2; exit 1; fi
+OWNED=0
+if [ -L "$MARKER" ]; then echo "Error: $MARKER is a symlink; refusing to trust it" >&2; exit 1; fi
+if [ -e "$MARKER" ]; then
+  if [ ! -f "$MARKER" ] || [ "$(cat "$MARKER")" != "dv-sync-agents-installer-v1" ]; then
+    echo "Error: $MARKER is not this installer's ownership marker; refusing to use it" >&2; exit 1
+  fi
+  OWNED=1
+fi
+if [ "$OWNED" -eq 0 ]; then
+  for d in "$APPDIR/dv-sync-agents" "$APPDIR/dv-update" "$PLIST" "$LINK"; do
+    if [ -e "$d" ] || [ -L "$d" ]; then
+      echo "Error: $d exists without this installer's ownership marker; refusing to overwrite it" >&2; exit 1
+    fi
+  done
+fi
 if [ -e "$LINK" ] || [ -L "$LINK" ]; then
   if [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" != "$APPDIR/dv-update" ]; then
     echo "Error: $LINK exists and is not this installer's link; leaving it" >&2; exit 1
   fi
 fi
+for f in dv-sync-agents dv-update; do
+  if [ -e "$APPDIR/$f" ]; then
+    if [ ! -f "$APPDIR/$f" ] || ! cmp -s "$REPO/bin/$f" "$APPDIR/$f"; then
+      echo "Error: $APPDIR/$f differs from what this installer would install; refusing to overwrite it" >&2; exit 1
+    fi
+    if [ ! -x "$APPDIR/$f" ]; then
+      echo "Error: $APPDIR/$f is not executable; refusing to change its mode" >&2; exit 1
+    fi
+  fi
+done
+if [ -e "$PLIST" ]; then
+  if [ ! -f "$PLIST" ]; then
+    echo "Error: $PLIST exists and is not a regular file; refusing to overwrite it" >&2; exit 1
+  fi
+  if ! render | cmp -s - "$PLIST"; then
+    echo "Error: $PLIST differs from what this installer would install; refusing to overwrite it" >&2; exit 1
+  fi
+fi
 
 mkdir -p "$APPDIR" "$home/Library/LaunchAgents" "$home/Library/Logs" "$home/.local/bin" || exit 1
+if [ ! -e "$MARKER" ]; then
+  printf '%s\n' 'dv-sync-agents-installer-v1' > "$MARKER" || { echo "Error: cannot write $MARKER" >&2; exit 1; }
+fi
 for f in dv-sync-agents dv-update; do
-  if ! { cp "$REPO/bin/$f" "$APPDIR/$f" && chmod 755 "$APPDIR/$f"; }; then echo "Error: cannot copy $f" >&2; exit 1; fi
+  if [ ! -e "$APPDIR/$f" ]; then
+    if ! { cp "$REPO/bin/$f" "$APPDIR/$f" && chmod 755 "$APPDIR/$f"; }; then echo "Error: cannot copy $f" >&2; exit 1; fi
+  fi
 done
-ln -sfn "$APPDIR/dv-update" "$LINK" || exit 1
-render > "$PLIST" || { echo "Error: render failed" >&2; exit 1; }
+if [ ! -e "$LINK" ] && [ ! -L "$LINK" ]; then
+  ln -s "$APPDIR/dv-update" "$LINK" || exit 1
+fi
+if [ ! -e "$PLIST" ]; then
+  render > "$PLIST" || { echo "Error: render failed" >&2; exit 1; }
+fi
 if command -v plutil >/dev/null 2>&1; then
   plutil -lint "$PLIST" >/dev/null || { echo "Error: rendered plist failed plutil -lint" >&2; exit 1; }
 fi

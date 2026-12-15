@@ -15,12 +15,9 @@ installed into `~/.agents/skills/dv`. Personal MacBook only; `./install` and Dot
 - An existing `dv` without `.dv-sync` is a hand copy: it moves to `~/.agents/dv-backups/dv.<YYYYmmdd-HHMMSS>`
   (outside `skills/`, so an app scanning that folder never sees a second dv). It is never deleted.
   Other folders in `~/.agents/skills/` (Orca's skills) are never touched.
-- One run at a time: a `mkdir` lock, `~/.agents/skills/.dv-sync.lock`, removed when the run ends. A fresh
-  lock means another run is working: this run logs that and exits 0, copying nothing. A lock older than
-  30 minutes (by mtime) is taken to be left by a dead run: it is removed, the log says so, and the run goes
-  on. Two runs that find the same stale lock together could still overlap. Failing to create the lock
-  for any other reason is an error (exit 1, one log line). A run removes the lock and the staging folder it
-  made at exit; at start it clears a leftover staging folder.
+- The LaunchAgent serializes its scheduled runs; the script has no lock file. Before creating the staging
+  folder it removes any existing `~/.agents/skills/.dv-sync-staging`; once staging exists, an EXIT trap
+  removes it. A no-op exits before this cleanup is armed.
 - Logs one line per copy or failure to `~/Library/Logs/dv-sync.log`, plus the first line of
   `dv_latest_check.py` (needs `gh` and network; a failure is logged and keeps the copy). After a copy,
   open FreeMilk's Integrations > Codex Skills page to rescan.
@@ -28,17 +25,34 @@ installed into `~/.agents/skills/dv`. Personal MacBook only; `./install` and Dot
 **Install on the MacBook** (by hand, from a checkout on `master`):
 `helpers/install_dv_sync_agents.sh` copies the scripts to `~/Library/Application Support/dv-sync-agents/`,
 links `~/.local/bin/dv-update`, writes `~/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist`
-(at load and daily 09:17 local) and loads it. Re-run it after changing the scripts.
+(at load and daily 09:17 local) and loads it. Re-running with matching files reloads the job without
+replacing them. To install changed scripts, remove the old installation first.
 `DOTFILES_DRY_RUN=1` previews; `--render` prints the plist.
 
-**Remove** (by hand; there is no uninstall command):
-1. `launchctl bootout gui/$(id -u)/com.dvillavicencio.dv-sync-agents`
-2. `rm ~/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist`
-3. `rm ~/.local/bin/dv-update` (check first that it is a link into the folder below)
-4. `rm "$HOME/Library/Application Support/dv-sync-agents/"{dv-sync-agents,dv-update}`, then `rmdir` that folder.
+**Remove** (by hand; there is no uninstall command). Paste this whole chain. If `bootout` or any guard
+fails, the chain stops before any file is removed: inspect the failure and do not run the later commands
+separately.
 
-`~/.agents/skills/dv`, the backups and the logs stay. Install refuses to run if `~/.local/bin/dv-update` is a
-link pointing anywhere else or the application folder is a symlink; it overwrites the two scripts there.
+```sh
+launchctl bootout "gui/$(id -u)/com.dvillavicencio.dv-sync-agents" &&
+[ -f "$HOME/Library/Application Support/dv-sync-agents/.dv-sync-installer" ] && [ ! -L "$HOME/Library/Application Support/dv-sync-agents/.dv-sync-installer" ] &&
+[ "$(cat "$HOME/Library/Application Support/dv-sync-agents/.dv-sync-installer")" = "dv-sync-agents-installer-v1" ] &&
+[ -f "$HOME/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist" ] && [ ! -L "$HOME/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist" ] &&
+[ -L "$HOME/.local/bin/dv-update" ] &&
+[ "$(readlink "$HOME/.local/bin/dv-update")" = "$HOME/Library/Application Support/dv-sync-agents/dv-update" ] &&
+[ -f "$HOME/Library/Application Support/dv-sync-agents/dv-sync-agents" ] && [ ! -L "$HOME/Library/Application Support/dv-sync-agents/dv-sync-agents" ] &&
+[ -f "$HOME/Library/Application Support/dv-sync-agents/dv-update" ] && [ ! -L "$HOME/Library/Application Support/dv-sync-agents/dv-update" ] &&
+rm "$HOME/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist" &&
+rm "$HOME/.local/bin/dv-update" &&
+rm "$HOME/Library/Application Support/dv-sync-agents/dv-sync-agents" "$HOME/Library/Application Support/dv-sync-agents/dv-update" "$HOME/Library/Application Support/dv-sync-agents/.dv-sync-installer" &&
+rmdir "$HOME/Library/Application Support/dv-sync-agents"
+```
+
+`~/.agents/skills/dv`, the backups and the logs stay. The installer records its targets with
+`~/Library/Application Support/dv-sync-agents/.dv-sync-installer`. It refuses any existing target without
+that marker, a `~/.local/bin/dv-update` link pointing anywhere else, a symlinked application folder, a
+matching script that is not executable, or an existing script or plist whose contents differ from what it
+would install. Marked, matching files and an exact link are left in place; no existing file is overwritten.
 
 **dv-update** runs `claude plugin marketplace update villavicencio-skills` and
 `claude plugin update dv@villavicencio-skills`, never stops on their exit codes (it reports whether the

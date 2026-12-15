@@ -65,7 +65,7 @@ ok "scripts sit two levels above each skill" '[ -f "$LIVE/skills/handoff/../../s
 ok "marker has version, source, time, tree" 'grep -q "^version=1.0.0$" "$LIVE/.dv-sync" && grep -q "^source=$SRC$" "$LIVE/.dv-sync" && grep -q "^synced_at=" "$LIVE/.dv-sync" && grep -q "^tree=[0-9a-f]\{64\}$" "$LIVE/.dv-sync"'
 ok ".in_use is not copied" '[ ! -e "$LIVE/.in_use" ] && [ -e "$SRC/.in_use" ]'
 ok "no symlinks in the copy" '[ -z "$(find "$LIVE" -type l)" ]'
-ok "staging and lock are gone" '[ ! -e "$H/.agents/skills/.dv-sync-staging" ] && [ ! -e "$H/.agents/skills/.dv-sync.lock" ] && [ ! -e "$H/.agents/skills/.dv-sync-old" ]'
+ok "staging and aside are gone" '[ ! -e "$H/.agents/skills/.dv-sync-staging" ] && [ ! -e "$H/.agents/skills/.dv-sync-old" ]'
 ok "log has the copy line and the stubbed check line" 'grep -q " copied dv 1.0.0 " "$H/Library/Logs/dv-sync.log" && grep -q "check: stub-check: ok handoff" "$H/Library/Logs/dv-sync.log"'
 ok "sibling folder untouched" 'siblings_ok'
 
@@ -127,27 +127,6 @@ refuse "symlinked-dir-in-source" src_symlink
 refuse "symlinked-file-in-source" file_symlink
 refuse "missing-checker" no_checker
 
-# 6b. The lock: a mkdir lock removed on exit; a fresh one is respected and logged, a stale one is cleared.
-LKD() { echo "$H/.agents/skills/.dv-sync.lock"; }
-mkhome "lk-fresh" 1.0.0; run; LV="$H/.agents/skills/dv"; newrelease
-snap="$(tree "$LV")|$(cat "$LV/.dv-sync")"
-mkdir "$(LKD)"; mkdir -p "$H/.agents/skills/.dv-sync-staging"; echo mine > "$H/.agents/skills/.dv-sync-staging/holder"
-run
-ok "fresh lock: exit 0, nothing copied, logged" '[ $RC -eq 0 ] && [ "$(tree "$LV")|$(cat "$LV/.dv-sync")" = "$snap" ] && tail -n1 "$H/Library/Logs/dv-sync.log" | grep -q "another run holds the lock"'
-ok "fresh lock: lock and the holder staging untouched" '[ -d "$(LKD)" ] && [ "$(cat "$H/.agents/skills/.dv-sync-staging/holder")" = mine ]'
-no_entry; run
-ok "fresh lock: a run that fails before locking leaves them too" '[ -d "$(LKD)" ] && [ -f "$H/.agents/skills/.dv-sync-staging/holder" ]'
-mkhome "lk-stale" 1.0.0; run; LV="$H/.agents/skills/dv"; newrelease
-mkdir "$(LKD)"; touch -t 202001010000 "$(LKD)"
-run
-ok "stale lock: removed, logged, and the sync goes on" '[ $RC -eq 0 ] && grep -q "^version=2.0.0$" "$LV/.dv-sync" && grep -q "removed a stale lock" "$H/Library/Logs/dv-sync.log"'
-ok "lock removed on exit (copy, no-op and failure)" '[ ! -e "$(LKD)" ]'
-run; ok "lock removed after a no-op" '[ ! -e "$(LKD)" ]'
-no_entry; run; ok "lock removed after a failure" '[ $RC -ne 0 ] && [ ! -e "$(LKD)" ]'
-mkhome "lk-ro" 1.0.0; chmod 555 "$H/.agents/skills"
-run; chmod 755 "$H/.agents/skills"
-ok "lock that cannot be created: non-zero and logged" '[ "$(id -u)" = 0 ] || { [ $RC -ne 0 ] && tail -n1 "$H/Library/Logs/dv-sync.log" | grep -q "FAILED: cannot create the lock"; }'
-
 # 7. A hand copy (no marker) is moved to a dated backup, never deleted.
 mkhome c 1.0.0
 mkdir -p "$H/.agents/skills/dv/skills/old"; echo "hand" > "$H/.agents/skills/dv/skills/old/SKILL.md"
@@ -202,8 +181,23 @@ if [ "$(uname -s)" = Darwin ]; then
   ok "installer: writes a plist that plutil accepts" '[ $RC -eq 0 ] && plutil -lint "$P" >/dev/null'
   ok "installer: copies both scripts and links dv-update" '[ -x "$H/Library/Application Support/dv-sync-agents/dv-sync-agents" ] && [ -L "$H/.local/bin/dv-update" ]'
   ok "installer: bootstraps the job" 'grep -q "bootstrap gui/.* $P" "$LAUNCHCTL_LOG"'
-  # Ownership: a foreign link and a symlinked application folder are refused before anything is written.
   AD="$H/Library/Application Support/dv-sync-agents"
+  sums="$(cksum < "$AD/dv-sync-agents")|$(cksum < "$AD/dv-update")|$(cksum < "$P")"
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "installer: rerun leaves matching files unchanged" '[ $RC -eq 0 ] && [ "$sums" = "$(cksum < "$AD/dv-sync-agents")|$(cksum < "$AD/dv-update")|$(cksum < "$P")" ]'
+  cp "$P" "$T/plist-good"; plist_sum="$(cksum < "$P")"; script_sum="$(cksum < "$AD/dv-sync-agents")"; echo foreign >> "$P"
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "install refuses a marked plist whose content changed" '[ $RC -ne 0 ] && tail -n1 "$P" | grep -q foreign && [ "$script_sum" = "$(cksum < "$AD/dv-sync-agents")" ]'
+  cp "$T/plist-good" "$P"; echo foreign >> "$AD/dv-update"
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "install refuses a marked script whose content changed" '[ $RC -ne 0 ] && tail -n1 "$AD/dv-update" | grep -q foreign && [ "$plist_sum" = "$(cksum < "$P")" ]'
+  # Ownership: unowned files, a foreign link and a symlinked application folder are refused before writes.
+  mkhome j 1.0.0; AD="$H/Library/Application Support/dv-sync-agents"; mkdir -p "$AD"; cp "$REPO/bin/dv-update" "$AD/dv-update"; chmod +x "$AD/dv-update"; rm -f "$LOADED"
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "install refuses an unowned matching script and writes nothing" '[ $RC -ne 0 ] && cmp -s "$REPO/bin/dv-update" "$AD/dv-update" && [ ! -e "$AD/dv-sync-agents" ] && [ ! -e "$AD/.dv-sync-installer" ] && [ ! -e "$H/Library/LaunchAgents" ] && [ ! -e "$H/.local/bin/dv-update" ] && [ ! -e "$LOADED" ]'
+  mkhome k 1.0.0; AD="$H/Library/Application Support/dv-sync-agents"; P="$H/Library/LaunchAgents/com.dvillavicencio.dv-sync-agents.plist"; mkdir -p "$H/Library/LaunchAgents"; echo foreign > "$P"; rm -f "$LOADED"
+  OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
+  ok "install refuses an unowned plist and writes nothing" '[ $RC -ne 0 ] && [ "$(cat "$P")" = foreign ] && [ ! -e "$AD" ] && [ ! -e "$H/.local/bin/dv-update" ] && [ ! -e "$LOADED" ]'
   mkhome h 1.0.0; AD="$H/Library/Application Support/dv-sync-agents"; mkdir -p "$H/.local/bin"; ln -s /somewhere/else "$H/.local/bin/dv-update"; rm -f "$LOADED"
   OUT="$(DV_SYNC_LAUNCHCTL="$STUB/launchctl" "$INSTALLER" --home "$H" --brew-prefix /brew 2>&1)"; RC=$?
   ok "install refuses a link pointing elsewhere, writes nothing" '[ $RC -ne 0 ] && [ "$(readlink "$H/.local/bin/dv-update")" = /somewhere/else ] && [ ! -e "$AD" ] && [ ! -e "$H/Library/LaunchAgents" ] && [ ! -e "$LOADED" ]'
