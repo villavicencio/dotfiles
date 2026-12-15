@@ -135,38 +135,29 @@ src="${inst#*$'\t'}"
 { [ ! -e "$TARGET" ] || [ -d "$TARGET" ]; } || fail "$TARGET exists and is not a directory"
 mkdir -p "$SKILLS" || fail "cannot create $SKILLS"
 
-# One run at a time (the LaunchAgent and dv-update can overlap). The lock is a hard link to
-# this run's pid file, so it appears with its pid in one atomic step, and `ln` fails if it
-# exists. A holder whose pid is missing, unreadable or alive is never displaced: this run
-# exits 0 and copies nothing. A lock whose pid is provably dead is taken over under a
-# second lock of the same kind (GUARD), by renaming it away before deleting it.
-GUARD="$SKILLS/.dv-sync.takeover"
-PIDFILE="$SKILLS/.dv-sync.pid.$$"
+# One run at a time (the LaunchAgent and dv-update can overlap): a mkdir lock, removed by the
+# EXIT trap. A lock directory older than 30 minutes belongs to a dead run: it is removed (and
+# logged) and the run goes on. A fresh lock means another run is working: log it and exit 0.
+LOCKED=0
 STAGED=0
 # shellcheck disable=SC2329  # called from the EXIT trap
-release() { # remove a link only if it is this run's pid file
-  if [ -e "$1" ] && [ "$1" -ef "$PIDFILE" ]; then rm -f "$1"; fi
-}
-# shellcheck disable=SC2329
 cleanup() {
-  release "$LOCK"; release "$GUARD"
-  rm -f "$PIDFILE"
+  if [ "$LOCKED" = 1 ]; then rmdir "${SKILLS:?}/.dv-sync.lock" 2>/dev/null; fi
   if [ "$STAGED" = 1 ]; then rm -rf "${SKILLS:?}/.dv-sync-staging"; fi
 }
 trap cleanup EXIT
-echo $$ > "$PIDFILE" || exit 0
-if ! ln "$PIDFILE" "$LOCK" 2>/dev/null; then
-  holder="$(cat "$LOCK" 2>/dev/null || true)"
-  case "$holder" in ''|*[!0-9]*) exit 0 ;; esac
-  if kill -0 "$holder" 2>/dev/null; then exit 0; fi
-  ln "$PIDFILE" "$GUARD" 2>/dev/null || exit 0
-  # Only a takeover (under GUARD) or its dead owner could change this lock, so re-reading
-  # it here still names the dead holder; anything else means leave it.
-  [ "$(cat "$LOCK" 2>/dev/null || true)" = "$holder" ] || exit 0
-  mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null || exit 0
-  rm -f "$LOCK.stale.$$"
-  ln "$PIDFILE" "$LOCK" 2>/dev/null || exit 0
+if ! mkdir "$LOCK" 2>/dev/null; then
+  [ -d "$LOCK" ] || fail "cannot create the lock $LOCK"
+  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+    rm -rf "${SKILLS:?}/.dv-sync.lock"
+    log "removed a stale lock (older than 30 minutes): $LOCK"
+    mkdir "$LOCK" 2>/dev/null || fail "cannot create the lock $LOCK"
+  else
+    log "another run holds the lock $LOCK; exiting"
+    exit 0
+  fi
 fi
+LOCKED=1
 
 src_hash="$(tree_hash "$src")" || fail "cannot hash $src"
 
