@@ -164,7 +164,7 @@ starts.
 
 hal runs two LM Studio models. Residency is decided in
 [VIL-539](https://linear.app/villavicencio/issue/VIL-539): 35B stays pinned, 27B loads
-on demand. David operates production LM Studio. The trial ran on 2026-12-14 and 2026-12-15;
+on demand. David operates production LM Studio. The trial ran from 2026-12-13 to 2026-12-15;
 its results and the decisions it settled are below.
 
 | Model | How it loads | Settings |
@@ -206,8 +206,8 @@ Sources checked 2026-12-07 01:31 UTC (December 6 PT).
 
 #### Memory gate for 27B requests
 
-The trial sent 27B requests only when this gate held. It is the rule for any deliberate
-27B load on hal.
+This is the gate the final 27B checks used (2026-12-14 08:42 PT onward). Earlier checks used
+the earlier gates described below. Use it for any deliberate 27B load on hal.
 
 - **Before a request that loads 27B** (27B isn't in `lms ps`): `kern.memorystatus_vm_pressure_level`
   is 1 (normal), and free plus inactive pages add up to at least 20 GB (pages times 16 KB).
@@ -219,6 +219,11 @@ The trial sent 27B requests only when this gate held. It is the rule for any del
 Why inactive pages count: they are file cache the system can reclaim. After the LM Studio
 restart below, free pages alone sat near 0.3 GB while about 27 GB was inactive and
 `memory_pressure` reported 89% free. Free pages alone understate the headroom.
+
+The 20 GB floor is not proven safe. The 08:33 PT load below passed a gate of pressure 1 and
+20.9 GB free, and pressure read 2 right after, so it was aborted. The load that passed the
+final gate had 28.4 GB free plus inactive and stayed at pressure 1. Treat 20 GB as a minimum
+and the abort as the safeguard.
 
 Why swap free is not the gate: it measures spare room in swap files macOS has already sized,
 not free RAM. After the `fseventsd` restart below, macOS shrank the swap files (total 21504,
@@ -325,8 +330,9 @@ decided:
 #### `iogpu.wired_limit_mb`
 
 `iogpu.wired_limit_mb` is 57344 (56 GB), read on 2026-11-24 and 2026-12-13 and again on
-2026-12-15 at 09:06 PT. It was not changed. The ticket records no separate review of it. In
-the 25 samples wired memory stayed near 4 GiB, far below the limit, so the limit did not bind.
+2026-12-15 at 09:06 PT. It was not changed. The ticket records no separate review of it. The
+25 samples do not show whether the limit binds: MLX weights are not counted as wired, and no
+GPU allocation measurement was taken.
 A new value would go in `/Library/LaunchDaemons/dev.hal.wired-limit.plist`, not only in a
 one-off `sysctl`.
 
@@ -338,7 +344,7 @@ one-off `sysctl`.
 | Swap used in the last sample is no higher than in the first | Met | 3643.62 MB in sample 25, 4507.38 MB in sample 1. Caveat: a nearly idle day, see "24-hour sampler". Sample 1 was taken after the `fseventsd` and LM Studio restarts, not at the 2026-11-24 level of 19.9 GB. |
 | `who \| grep console` lists only the accounts this doc names, each with its reason | Met | Only `hal` on 2026-12-15 09:06 PT, and in all 25 samples. The table above names `hal`, `david` and `admin`, each with its reason. |
 | `who \| grep -c '^admin .*console'` prints 0 | Met | Printed 0 on 2026-12-15 at 09:06 PT. |
-| `grep -n "lms-up"` on `master` prints the section that records the resident model, TTLs, `iogpu.wired_limit_mb` and the console sessions | Met when this change is on `master` | These sections hold all four. |
+| `grep -n "lms-up" docs/reference/install-and-server.md` on `master` prints lines in a section that records the resident model, TTLs, `iogpu.wired_limit_mb` and the console sessions | Met when this change is on `master` | It prints lines in "LM Studio residency policy and trial", whose subsections hold all four. |
 
 #### Checks not run
 
