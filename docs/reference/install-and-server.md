@@ -155,10 +155,238 @@ and unloads it with `lms unload <27B-identifier>` (check the argument against
 `qwen/qwen3.8-27b` loads it on demand. To roll back, copy the backup over
 `~/bin/lms-up.sh` and run `cmp` against the backup.
 
-The steps to reload a plist (`dev.hal.lmstudio` or `dev.hal.wired-limit`) are not written
-yet. They are tracked in [VIL-1665](https://linear.app/villavicencio/issue/VIL-1665). A
-change to `lms-up.sh` needs no reload, because the script runs the next time the LaunchAgent
-starts.
+**Reload a plist** (`dev.hal.lmstudio` or `dev.hal.wired-limit`)
+([VIL-1665](https://linear.app/villavicencio/issue/VIL-1665)). Use this only to load a
+changed tracked plist, and only after `plutil -lint` passes on the staged copy. A change to
+`lms-up.sh` needs no reload, because the script runs the next time the LaunchAgent starts.
+Neither script below has been run on hal yet (see "Not yet verified" after them). The first
+run is the verification run: if the render matches the live plist (`cmp`), it reloads
+identical content.
+
+What a reload does to the running server, from `launchctl print` on hal (2026-12-15):
+the LaunchAgent job is `not running` (it exited 0) and its plist sets
+`AbandonProcessGroup`, so `launchctl bootout` removes the job's definition and stops no
+process. The LM Studio daemon and the loaded 35B model are not children of the job
+(`lmstudio-up.log` shows `The daemon is already running` on earlier starts). Expect no
+downtime from `bootout`. `bootstrap` runs `lms-up.sh` at once (`RunAtLoad`): it should find the
+daemon up and 35B loaded and finish in seconds, with 35B never unloaded. The wired-limit
+daemon is a one-shot `sysctl`; `bootout` doesn't undo a `sysctl` that already ran, and
+`bootstrap` sets the same value again. All of this is expected, not observed (below).
+
+Which account does which step:
+
+- The plist is rendered from the tracked template by `helpers/render_hal_lmstudio.sh`. That
+  helper runs no git and writes only into the staging directory. Update the clone first, as
+  `david` (`hal` runs no git there; see "One dotfiles clone on hal"):
+  `git -C ~/Projects/Personal/dotfiles pull --ff-only`. Note the commit
+  (`git -C ~/Projects/Personal/dotfiles rev-parse --short HEAD`) and check it holds the change
+  being deployed. `hal` reads the same clone: `~/.config/zsh/.zshrc` on hal links into it.
+- The LaunchAgent script runs as `hal` over `ssh hal-as-hal`. hal's environment already sets
+  `BREW_PREFIX` (the render stops without it, before anything live changes).
+- The LaunchDaemon script runs as `admin` on hal, by David. It needs `sudo`, which agents
+  don't have.
+
+**Reload the LaunchAgent (as `hal`).** Save the script to a file on hal and run it with
+`bash`. It stops at the first failed step. Nothing live changes until the staged plist
+passes `plutil -lint` and the backup passes `cmp`. A failure after that point restores the
+backup and runs the same checks on it.
+
+```bash
+set -u
+DOTFILES=$(cd "$(dirname "$(readlink ~/.config/zsh/.zshrc)")/.." && pwd) || exit 1
+: "${BREW_PREFIX:?set the Homebrew prefix of hal}"
+LIVE=$HOME/Library/LaunchAgents/dev.hal.lmstudio.plist
+JOB=gui/$(id -u)/dev.hal.lmstudio
+LMS=$HOME/.lmstudio/bin/lms
+MODEL=qwen3.6-35b-a3b    # the --identifier in server/lms-up.sh
+run() { echo "+ $*"; "$@"; }
+gone() { launchctl print "$JOB" >/dev/null 2>&1; [ $? -eq 113 ]; }  # 113: no such service
+bounce() {  # unload the job if it is loaded, wait until it is gone, load it from $LIVE
+  gone || run launchctl bootout "$JOB" || return 1
+  n=0
+  until gone; do   # at most 15 x 2 s = 30 s
+    n=$((n+1)); [ "$n" -lt 15 ] || { echo "job still loaded after 30 s" >&2; return 1; }
+    sleep 2
+  done
+  run launchctl bootstrap "${JOB%/*}" "$LIVE"
+}
+limit_of() {  # the iogpu.wired_limit_mb a wired-limit plist sets, e.g. 57344
+  plutil -extract ProgramArguments.1 raw -o - "$1" |
+    sed -n 's/^iogpu\.wired_limit_mb=\([0-9][0-9]*\)$/\1/p'
+}
+check() {  # the job is loaded, lms-up.sh exited 0, 35B is loaded, the limit is $WANT_MB
+  n=0
+  while :; do   # at most 90 x 2 s = 180 s: "still running" waits, a failure stops
+    out=$(launchctl print "$JOB" 2>&1) || { echo "check: job not loaded" >&2; return 1; }
+    code=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*last exit code = //p')
+    case $code in
+      0) break ;;
+      ""|"(never exited)") ;;   # lms-up.sh has not finished yet
+      *) echo "check: lms-up.sh exited with $code" >&2; return 1 ;;
+    esac
+    n=$((n+1)); [ "$n" -lt 90 ] || { echo "check: lms-up.sh not finished after 180 s" >&2; return 1; }
+    sleep 2
+  done
+  "$LMS" ps | grep -q "^$MODEL " || { echo "check: $MODEL is not loaded" >&2; return 1; }
+  [ "$(sysctl -n iogpu.wired_limit_mb)" = "$WANT_MB" ] ||
+    { echo "check: iogpu.wired_limit_mb is not $WANT_MB" >&2; return 1; }
+  launchctl print "$JOB" >/dev/null && "$LMS" ps
+}
+apply() {
+  run cp "$STAGE/dev.hal.lmstudio.plist" "$LIVE.new" &&
+  run cmp "$STAGE/dev.hal.lmstudio.plist" "$LIVE.new" &&
+  run mv "$LIVE.new" "$LIVE" && bounce && check
+}
+restore() {
+  run rm -f "$LIVE.new" &&
+  run cp -p "$BAK" "$LIVE.new" && run cmp "$BAK" "$LIVE.new" &&
+  run mv "$LIVE.new" "$LIVE" && bounce && check
+}
+
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/dev.hal.lmstudio.XXXXXX") || exit 1
+BAK=$(mktemp "$HOME/bin/dev.hal.lmstudio.plist.bak.XXXXXX") || exit 1
+"$DOTFILES/helpers/render_hal_lmstudio.sh" --out "$STAGE" || exit 1
+plutil -lint "$STAGE/dev.hal.lmstudio.plist" || exit 1      # before anything live changes
+WANT_MB=$(limit_of "$STAGE/dev.hal.wired-limit.plist")
+[ -n "$WANT_MB" ] && [ "$(sysctl -n iogpu.wired_limit_mb)" = "$WANT_MB" ] ||
+  { echo "hal's wired limit is not the tracked $WANT_MB; fix that first" >&2; exit 1; }
+{ run cp -p "$LIVE" "$BAK" && run cmp "$LIVE" "$BAK"; } ||
+  { echo "backup failed; nothing live changed" >&2; exit 1; }
+echo "staged: $STAGE   backup: $BAK"
+
+if apply; then echo "reloaded; the backup is kept at $BAK"; exit 0; fi
+echo "reload failed; restoring $BAK" >&2
+if restore; then echo "rolled back: the old plist is loaded and passes the checks" >&2; exit 1; fi
+{
+  echo "ROLLBACK FAILED. Check what hal has now:"
+  cmp -s "$LIVE" "$BAK" && echo "  the live plist IS the backup" ||
+    echo "  the live plist is NOT the backup"
+  gone && echo "  the job is NOT loaded: hal has no start job" || echo "  the job is loaded"
+  echo "Recover by hand (the backup is a good copy of the old plist):"
+  echo "  cp -p $BAK $LIVE && launchctl bootstrap ${JOB%/*} $LIVE"
+  echo "  then: $LMS ps   (if 35B is not listed, run ~/bin/lms-up.sh)"
+} >&2
+exit 2
+```
+
+The script exits 0 after a good reload, 1 if it stopped with nothing live changed or rolled
+back cleanly, and 2 if the rollback failed too. It leaves the staging directory and the
+backup in place; nothing deletes them. Removing them is a separate decision for David.
+
+**Reload the LaunchDaemon (David, as `admin`).** Same order, same stops. It needs a clone
+that `admin` can read (check below), `sudo` for every step that writes `/Library` or calls
+`launchctl`, and `root:wheel` mode 644 on the live plist (launchd refuses a daemon plist with
+other ownership, so the copy uses `install`, not `cp`). Save it to a file and run it with
+`bash`.
+
+```bash
+set -u
+DOTFILES=${DOTFILES:?the clone path, e.g. /Users/<account>/Projects/Personal/dotfiles (account david)}
+: "${BREW_PREFIX:?set the Homebrew prefix of hal}"
+[ -x "$DOTFILES/helpers/render_hal_lmstudio.sh" ] || { echo "admin cannot read the clone" >&2; exit 1; }
+LIVE=/Library/LaunchDaemons/dev.hal.wired-limit.plist
+JOB=system/dev.hal.wired-limit
+run() { echo "+ $*"; "$@"; }
+gone() { launchctl print "$JOB" >/dev/null 2>&1; [ $? -eq 113 ]; }  # 113: no such service
+bounce() {
+  gone || run sudo launchctl bootout "$JOB" || return 1
+  n=0
+  until gone; do   # at most 15 x 2 s = 30 s
+    n=$((n+1)); [ "$n" -lt 15 ] || { echo "job still loaded after 30 s" >&2; return 1; }
+    sleep 2
+  done
+  run sudo launchctl bootstrap system "$LIVE"
+}
+limit_of() {  # the iogpu.wired_limit_mb a wired-limit plist sets, e.g. 57344
+  plutil -extract ProgramArguments.1 raw -o - "$1" |
+    sed -n 's/^iogpu\.wired_limit_mb=\([0-9][0-9]*\)$/\1/p'
+}
+check() {  # $1: the job is loaded and the wired limit is $1 (no LM Studio call here)
+  launchctl print "$JOB" >/dev/null || { echo "check: job not loaded" >&2; return 1; }
+  [ "$(sysctl -n iogpu.wired_limit_mb)" = "$1" ] ||
+    { echo "check: iogpu.wired_limit_mb is not $1" >&2; return 1; }
+  sysctl iogpu.wired_limit_mb
+}
+apply() {
+  run sudo install -m 644 -o root -g wheel "$STAGE/dev.hal.wired-limit.plist" "$LIVE.new" &&
+  run cmp "$STAGE/dev.hal.wired-limit.plist" "$LIVE.new" &&
+  run sudo mv "$LIVE.new" "$LIVE" && bounce && check "$WANT_MB"
+}
+restore() {
+  run sudo rm -f "$LIVE.new" &&
+  run sudo install -m 644 -o root -g wheel "$BAK" "$LIVE.new" && run cmp "$BAK" "$LIVE.new" &&
+  run sudo mv "$LIVE.new" "$LIVE" && bounce && check "$OLD_MB"
+}
+
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/dev.hal.wired-limit.XXXXXX") || exit 1
+BAK=$(mktemp "$HOME/dev.hal.wired-limit.plist.bak.XXXXXX") || exit 1
+"$DOTFILES/helpers/render_hal_lmstudio.sh" --out "$STAGE" || exit 1
+plutil -lint "$STAGE/dev.hal.wired-limit.plist" || exit 1   # before anything live changes
+WANT_MB=$(limit_of "$STAGE/dev.hal.wired-limit.plist")   # the limit the new plist sets
+OLD_MB=$(limit_of "$LIVE")                                # the limit the live plist sets
+[ -n "$WANT_MB" ] && [ -n "$OLD_MB" ] || { echo "no wired limit in a plist" >&2; exit 1; }
+sudo -v || exit 1
+{ run cp -p "$LIVE" "$BAK" && run cmp "$LIVE" "$BAK"; } ||
+  { echo "backup failed; nothing live changed" >&2; exit 1; }
+echo "staged: $STAGE   backup: $BAK   limit: $OLD_MB -> $WANT_MB"
+
+if apply; then echo "reloaded; the backup is kept at $BAK"; exit 0; fi
+echo "reload failed; restoring $BAK" >&2
+if restore; then echo "rolled back: the old plist is loaded and passes the checks" >&2; exit 1; fi
+{
+  echo "ROLLBACK FAILED. Check what hal has now:"
+  cmp -s "$LIVE" "$BAK" && echo "  the live plist IS the backup" ||
+    echo "  the live plist is NOT the backup"
+  gone && echo "  the job is NOT loaded: the limit is not set at the next boot" ||
+    echo "  the job is loaded"
+  echo "  current limit: $(sysctl -n iogpu.wired_limit_mb)"
+  echo "Recover by hand (the backup is a good copy of the old plist):"
+  echo "  sudo install -m 644 -o root -g wheel $BAK $LIVE && sudo launchctl bootstrap system $LIVE"
+  echo "  or set the limit now: sudo sysctl iogpu.wired_limit_mb=$OLD_MB"
+} >&2
+exit 2
+```
+
+After the daemon reload, run `~/.lmstudio/bin/lms ps` as `hal` and check it still lists 35B.
+The daemon doesn't touch LM Studio, which is why its script makes no `lms` call.
+
+**Failure paths the scripts close.**
+
+- A missing `BREW_PREFIX` or clone, a bad render, or a plist that fails `plutil -lint` stops
+  the script before anything live changes. So does a wired limit on hal that differs from the
+  tracked plist's (the LaunchAgent script) and a wired-limit plist that sets no limit (the
+  LaunchDaemon script).
+- A backup that fails or differs (`cmp`) stops before the live plist is touched. Its name
+  comes from `mktemp`, so no earlier backup is overwritten.
+- The new plist reaches the live path by a copy (`cp`; `sudo install` for the daemon), `cmp`
+  and `mv` of a `.new` file in the same directory, so the live path never holds a half-written
+  file.
+- `bootout` is followed by a bounded wait (30 s) until `launchctl print` exits 113 ("no such
+  service"). A failed `bootout`, or a job still loaded at the deadline, is a failure and
+  starts the rollback.
+- After `bootstrap`, the LaunchAgent check waits up to 180 s for `lms-up.sh` to finish and
+  tells "not yet" (the job has not exited) from an error (it exited non-zero, or the job is
+  gone). It then checks `lms ps` for 35B and `sysctl iogpu.wired_limit_mb`. It does not read
+  `lms ps` while the job is still running, so a slow load doesn't trigger a rollback.
+- The rollback restores the backup (checked with `cmp`), boots out whatever is loaded, waits
+  until it is gone, bootstraps the backup and runs the same checks. If any of that fails, the
+  script prints the state (is the live plist the backup, is the job loaded) and the exact
+  commands to recover by hand, and exits 2.
+
+**Not yet verified.** The `launchctl` forms were checked against `man launchctl` on hal
+and never run, and neither script has run on hal.
+
+- Does `lms server start` succeed when the server is already running? hal's log shows it
+  succeeding with the daemon already up, not with the server up. If it fails, `lms-up.sh` retries
+  five times (about 75 s) and exits 1, and the check reports `lms-up.sh exited with 1`
+  although 35B is still serving; the rollback then fails the same way. Read
+  `~/Library/Logs/lmstudio-up.log` before treating that as damage.
+- That `bootout` leaves the daemon and the 35B model running, and that `bootstrap` then
+  leaves 35B loaded. That no request fails is expected from the points above and was not
+  observed. Before the first run, check the server log shows no inference request in flight
+  (clients that poll `/api/v1/models` and are rejected don't count).
+- That `admin` can read the clone (the daemon script stops at its clone check if not), and
+  that the wired limit stays set across the daemon's `bootout`.
 
 ### LM Studio residency policy and trial (VIL-539)
 
