@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+#
+# dv-sync-agents — copy Claude Code's INSTALLED dv plugin release into ~/.agents/skills/dv
+# (VIL-1725), so an app that reads skills from ~/.agents/skills/ (FreeMilk) sees the same dv
+# release Claude Code runs. Docs: docs/reference/dv-sync-agents.md.
+#
+#   dv-sync-agents                    sync if the installed release changed or the copy drifted
+#   dv-sync-agents --installed-version   print the installed dv version and exit
+#
+# Source: ~/.claude/plugins/installed_plugins.json, entry dv@villavicencio-skills (user
+# scope): its installPath and version. No fallback to the marketplace checkout.
+# Target: $HOME/.agents/skills/dv, a constant. Nothing else in ~/.agents/skills is touched.
+# A no-op prints and logs nothing. A copy or a failure writes one line to
+# ~/Library/Logs/dv-sync.log (and, unless DV_SYNC_QUIET=1, to the terminal).
+#
+# Test hooks: HOME (a temp dir), DV_SYNC_CHECK_CMD (runs in place of `python3 -I`
+# for the freshness check; the check's args follow).
+set -uo pipefail
+
+[ -n "${HOME:-}" ] || { echo "dv-sync-agents: HOME is not set" >&2; exit 1; }
+SKILLS="$HOME/.agents/skills"
+TARGET="$SKILLS/dv"
+STAGING="$SKILLS/.dv-sync-staging"
+ASIDE="$SKILLS/.dv-sync-old"
+LOCK="$SKILLS/.dv-sync.lock"
+# Hand copies are moved outside ~/.agents/skills so an app scanning it never sees a second dv.
+BACKUPS="$HOME/.agents/dv-backups"
+PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"
+KEY="dv@villavicencio-skills"
+LOG="$HOME/Library/Logs/dv-sync.log"
+MARKER=".dv-sync"
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+log() { mkdir -p "$(dirname "$LOG")" 2>/dev/null && printf '%s %s\n' "$(now)" "$1" >> "$LOG" 2>/dev/null; return 0; }
+say() { [ "${DV_SYNC_QUIET:-0}" = "1" ] || printf 'dv-sync-agents: %s\n' "$1"; }
+fail() {
+  log "FAILED: $1"
+  [ "${DV_SYNC_QUIET:-0}" = "1" ] || printf 'dv-sync-agents: %s\n' "$1" >&2
+  exit 1
+}
+
+# Prints "<version><TAB><installPath>" for the newest user-scope entry, or one line on stderr.
+read_installed() {
+  python3 -I -c '
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        d = json.load(f)
+    ents = d["plugins"][sys.argv[2]]
+    ents = [e for e in ents if e.get("scope") == "user" and e.get("installPath") and e.get("version")]
+    e = max(ents, key=lambda e: e.get("lastUpdated", ""))
+    v, p = str(e["version"]), str(e["installPath"])
+except Exception as ex:
+    sys.stderr.write("no usable %s entry in %s (%s)\n" % (sys.argv[2], sys.argv[1], type(ex).__name__))
+    sys.exit(1)
+if not v or any(c not in "0123456789.+-_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" for c in v):
+    sys.stderr.write("installed version %r looks wrong\n" % v)
+    sys.exit(1)
+print(v + "\t" + p)
+' "$PLUGINS_JSON" "$KEY"
+}
+
+# Prints a sha256 over relative paths, contents and exec bits (root-level .in_use and the
+# marker excluded; a symlink counts as its target string).
+tree_hash() {
+  python3 -I -c '
+import hashlib, os, sys
+root = sys.argv[1]
+h = hashlib.sha256()
+for d, ds, fs in os.walk(root):
+    ds.sort()
+    for f in sorted(fs):
+        if d == root and f in (".in_use", ".dv-sync"):
+            continue
+        p = os.path.join(d, f)
+        h.update(os.path.relpath(p, root).encode() + b"\0")
+        if os.path.islink(p):
+            h.update(b"L" + os.readlink(p).encode())
+        else:
+            h.update(b"X" if os.stat(p).st_mode & 0o111 else b"-")
+            with open(p, "rb") as fh:
+                h.update(fh.read())
+        h.update(b"\0")
+print(h.hexdigest())
+' "$1"
+}
+
+# Succeeds if every skills/*/SKILL.md under $1 has metadata.version equal to $2 (and there is one).
+skill_versions_ok() {
+  python3 -I -c '
+import glob, sys
+root, want = sys.argv[1], sys.argv[2]
+files = sorted(glob.glob(root + "/skills/*/SKILL.md"))
+if not files:
+    sys.exit("no skills/*/SKILL.md")
+for fn in files:
+    lines = open(fn, encoding="utf-8").read().split("\n")
+    if not lines or lines[0].strip() != "---":
+        sys.exit("no frontmatter: " + fn)
+    in_meta, got = False, None
+    for ln in lines[1:]:
+        if ln.strip() == "---":
+            break
+        if ln.startswith("metadata:"):
+            in_meta = True
+        elif in_meta and ln[:1] in (" ", "\t"):
+            k, _, v = ln.strip().partition(":")
+            if k == "version":
+                got = v.strip().strip("\"\x27")
+        elif ln.strip():
+            in_meta = False
+    if got != want:
+        sys.exit("%s has metadata.version %r, want %r" % (fn, got, want))
+' "$1" "$2"
+}
+
+marker_get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n1; }
+
+if [ "${1:-}" = "--installed-version" ]; then
+  out="$(read_installed)" || exit 1
+  printf '%s\n' "${out%%$'\t'*}"
+  exit 0
+fi
+[ $# -eq 0 ] || { echo "usage: dv-sync-agents [--installed-version]" >&2; exit 2; }
+
+[ -f "$PLUGINS_JSON" ] || fail "cannot read $PLUGINS_JSON"
+err="$(read_installed 2>&1 >/dev/null)"
+inst="$(read_installed 2>/dev/null)" || fail "${err:-cannot read the installed dv entry}"
+version="${inst%%$'\t'*}"
+src="${inst#*$'\t'}"
+[ -d "$src" ] && [ ! -L "$src" ] || fail "installPath is not a directory: $src"
+[ -d "$src/skills" ] || fail "installPath has no skills/ folder: $src"
+
+[ ! -L "$TARGET" ] || fail "$TARGET is a symlink; refusing to touch it"
+{ [ ! -e "$TARGET" ] || [ -d "$TARGET" ]; } || fail "$TARGET exists and is not a directory"
+mkdir -p "$SKILLS" || fail "cannot create $SKILLS"
+
+# One run at a time (the LaunchAgent and dv-update can overlap).
+if ! mkdir "$LOCK" 2>/dev/null; then
+  lpid="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$lpid" ] && kill -0 "$lpid" 2>/dev/null; then exit 0; fi
+  rm -rf "${SKILLS:?}/.dv-sync.lock"
+  mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "${SKILLS:?}/.dv-sync.lock" "${SKILLS:?}/.dv-sync-staging"' EXIT
+
+src_hash="$(tree_hash "$src")" || fail "cannot hash $src"
+
+# Skip when current: same version, and the live tree matches both the marker and the source.
+if [ -f "$TARGET/$MARKER" ] && [ "$(marker_get "$TARGET/$MARKER" version)" = "$version" ]; then
+  live_hash="$(tree_hash "$TARGET")" || live_hash=""
+  if [ "$live_hash" = "$src_hash" ] && [ "$(marker_get "$TARGET/$MARKER" tree)" = "$src_hash" ]; then
+    exit 0
+  fi
+fi
+
+# Stage, verify.
+rm -rf "${SKILLS:?}/.dv-sync-staging"
+mkdir "$STAGING" || fail "cannot create $STAGING"
+cp -R "$src/." "$STAGING/" || fail "copy from $src failed; live copy untouched"
+rm -f "$STAGING/.in_use"
+[ -f "$STAGING/scripts/dv_latest_check.py" ] || fail "staged copy has no scripts/dv_latest_check.py; live copy untouched"
+vmsg="$(skill_versions_ok "$STAGING" "$version" 2>&1)" || fail "staged copy failed the version check: ${vmsg##*$'\n'}; live copy untouched"
+[ -z "$(find "$STAGING" -type l 2>/dev/null)" ] || fail "source contains a symlink; live copy untouched"
+[ "$(tree_hash "$STAGING")" = "$src_hash" ] || fail "staged copy differs from the source; live copy untouched"
+printf 'version=%s\nsource=%s\nsynced_at=%s\ntree=%s\n' "$version" "$src" "$(now)" "$src_hash" > "$STAGING/$MARKER" \
+  || fail "cannot write the marker; live copy untouched"
+
+# Swap. An unmarked target is a hand copy: move it to a dated backup, never delete it.
+moved_to=""
+backup=""
+if [ -e "$TARGET" ]; then
+  if [ -f "$TARGET/$MARKER" ]; then
+    rm -rf "${SKILLS:?}/.dv-sync-old"
+    mv "$TARGET" "$ASIDE" || fail "cannot move the live copy aside; live copy untouched"
+    moved_to="$ASIDE"
+  else
+    mkdir -p "$BACKUPS" || fail "cannot create $BACKUPS; hand copy left in place"
+    backup="$BACKUPS/dv.$(date +%Y%m%d-%H%M%S)"
+    [ ! -e "$backup" ] || backup="$backup-$$"
+    mv "$TARGET" "$backup" || fail "cannot move the hand copy to $backup; hand copy left in place"
+    moved_to="$backup"
+  fi
+fi
+if ! mv "$STAGING" "$TARGET"; then
+  [ -z "$moved_to" ] || mv "$moved_to" "$TARGET"
+  fail "cannot move the staged copy into place; old copy restored"
+fi
+rm -rf "${SKILLS:?}/.dv-sync-old"
+
+msg="copied dv $version from $src to $TARGET"
+[ -z "$backup" ] || msg="$msg (unmarked copy moved to $backup)"
+msg="$msg; open FreeMilk's Integrations > Codex Skills page to rescan"
+log "$msg"
+say "$msg"
+
+# Freshness check: a failure is logged and never undoes the copy.
+chk="$TARGET/skills/handoff"
+[ -d "$chk" ] || chk="$(find "$TARGET/skills" -mindepth 1 -maxdepth 1 -type d | sort | head -n1)"
+if [ -n "$chk" ]; then
+  # shellcheck disable=SC2086
+  out="$(cd / && ${DV_SYNC_CHECK_CMD:-python3 -I} "$chk/../../scripts/dv_latest_check.py" "$chk" 2>&1)"
+  rc=$?
+  first="$(printf '%s\n' "$out" | head -n1)"
+  if [ "$rc" -eq 0 ]; then
+    log "check: $first"; say "check: $first"
+  else
+    log "check failed (exit $rc): $first"; say "check failed (exit $rc): $first"
+  fi
+fi
+exit 0

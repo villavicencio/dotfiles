@@ -84,6 +84,7 @@ ci/             CI assets (Dockerfile for install-matrix's linux leg, PSScriptAn
                 server-profile-checks.sh for its macos-server leg; cleanup-merged-branch-checks.sh,
                 delete-leftover-branch-checks.sh, mergewren-review-checks.sh, op-agent-checks.sh, desktop-commander-remote-log-checks.sh,
                 hal-memory-pull-checks.sh, hal-as-hal-key-checks.sh, hal-shared-clone-checks.sh,
+                dv-sync-agents-checks.sh (install-matrix's linux leg runs it),
                 statusline-checks.sh and model-credit-checks.sh (with its fake gh,
                 model-credit-fake-gh.py), run by hand, not in CI)
 git/            gitconfig, gitignore, gitattributes, gitconfig.linux (Linux overlay — see

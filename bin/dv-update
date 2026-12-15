@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#
+# dv-update — update Claude Code's dv plugin, then copy the installed release to
+# ~/.agents/skills/dv with dv-sync-agents (VIL-1725; docs/reference/dv-sync-agents.md).
+#
+# Whether `claude plugin update` exits non-zero when dv is already current isn't known, so
+# its exit code never stops this script: it compares the installed version before and after,
+# says what it saw, and syncs either way. The exit status is dv-sync-agents's.
+set -uo pipefail
+
+self="$0"
+while [ -L "$self" ]; do
+  t="$(readlink "$self")"
+  case "$t" in /*) self="$t" ;; *) self="$(dirname "$self")/$t" ;; esac
+done
+SYNC="${DV_SYNC_BIN:-$(cd "$(dirname "$self")" && pwd)/dv-sync-agents}"
+[ -x "$SYNC" ] || { echo "dv-update: dv-sync-agents not found next to $self" >&2; exit 1; }
+
+before="$("$SYNC" --installed-version 2>/dev/null || true)"
+if command -v claude >/dev/null 2>&1; then
+  claude plugin marketplace update villavicencio-skills \
+    || echo "dv-update: marketplace update exited $?; going on" >&2
+  claude plugin update dv@villavicencio-skills
+  rc=$?
+  after="$("$SYNC" --installed-version 2>/dev/null || true)"
+  if [ "$rc" -ne 0 ]; then
+    if [ -n "$after" ] && [ "$after" = "$before" ]; then
+      echo "dv-update: plugin update exited $rc and the installed version is still ${after:-unknown}; treating dv as current" >&2
+    else
+      echo "dv-update: plugin update exited $rc but the installed version moved ${before:-unknown} -> ${after:-unknown}" >&2
+    fi
+  fi
+else
+  echo "dv-update: claude is not on PATH; syncing the installed release as it is" >&2
+fi
+exec "$SYNC"

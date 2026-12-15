@@ -214,6 +214,9 @@ jobs:
       - name: Post-apply assertions (R3 user-paths + R4 zsh init)
         uses: ./.github/actions/install-matrix-post-apply
 
+      - name: dv-sync-agents checks (VIL-1725; fake HOME, no network)
+        run: ci/dv-sync-agents-checks.sh
+
   # Surface a red SCHEDULED run (a weekly cron has no PR to eyeball) by opening —
   # or, if one is already open, commenting on — a single tracking issue. Scoped
   # to schedule-only + failure(): a PR failure already shows in the checks UI, and

@@ -49,7 +49,7 @@ The earlier Hetzner VPS target was retired
 brew/       Brewfile — all Homebrew formulae and casks; Brewfile.server — the server profile's
 btop/       btop system monitor config
 ci/         CI assets (Dockerfile for the install-matrix Linux leg, PSScriptAnalyzer
-            settings for its Windows leg)
+            settings for its Windows leg; dv-sync-agents-checks.sh runs in the Linux leg)
 docs/       docs/agents/ — procedures behind the global agent instructions (loaded on demand)
             Compound-engineering artifacts:
             - docs/brainstorms/  requirements docs
@@ -237,6 +237,7 @@ Run these before committing. `bin/dot` (`~/.local/bin/dot` once installed) wraps
 | Desktop Commander remote log rotation (after changing the job's logging in `helpers/desktop_commander_remote.sh`) | `ci/desktop-commander-remote-log-checks.sh` | exit 0 (local only, macOS, fake HOME; e2e needs Node) |
 | hal memory mirror (after changing `helpers/hal_memory_pull.sh` or its installer) | `ci/hal-memory-pull-checks.sh` | exit 0 (local only, macOS, temp folders, fake ssh, stub launchctl) |
 | hal-as-hal key (after changing `helpers/add_hal_as_hal_key.sh`) | `ci/hal-as-hal-key-checks.sh` | exit 0 (local only, temp folders, fake ssh, sudo and tailscale) |
+| dv sync (after changing `bin/dv-sync-agents`, `bin/dv-update` or `helpers/install_dv_sync_agents.sh`) | `ci/dv-sync-agents-checks.sh` | exit 0 (fake HOME, stubbed check; also runs in install-matrix's linux leg) |
 | hal shared clone (after changing `helpers/hal_shared_clone.sh`, `helpers/hal_shared_clone_sync.sh` or `helpers/hal_dotfiles_sync_check.sh`) | `ci/hal-shared-clone-checks.sh` | exit 0 (local only, macOS, temp folders, fake ssh, a local bare repo for GitHub) |
 | Statusline ctx meter (after changing `claude/statusline-command.sh`) | `ci/statusline-checks.sh` | exit 0 (local only, temp `CLAUDE_CONFIG_DIR`, needs `jq`) |
 | Model credit (after changing `bin/model-credit` or `bin/lib/model-credit.py`) | `ci/model-credit-checks.sh` | exit 0 (local only, fixture git repos behind a fake `gh`, a file for Linear) |
