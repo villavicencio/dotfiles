@@ -263,8 +263,12 @@ if restore; then echo "rolled back: the old plist is loaded and passes the check
     echo "  the live plist is NOT the backup"
   gone && echo "  the job is NOT loaded: hal has no start job" || echo "  the job is loaded"
   echo "Recover by hand (the backup is a good copy of the old plist):"
-  echo "  cp -p $BAK $LIVE && launchctl bootstrap ${JOB%/*} $LIVE"
-  echo "  then: $LMS ps   (if 35B is not listed, run ~/bin/lms-up.sh)"
+  echo "  1. cp -p $BAK $LIVE.new && cmp $BAK $LIVE.new && mv $LIVE.new $LIVE"
+  echo "  2. if the job is loaded (launchctl print $JOB exits 0): launchctl bootout $JOB"
+  echo "  3. launchctl print $JOB must now exit 113 (no such service); rerun step 3 until it does"
+  echo "  4. launchctl bootstrap ${JOB%/*} $LIVE"
+  echo "  5. launchctl print $JOB shows last exit code = 0, then $LMS ps lists 35B"
+  echo "     (if not, run ~/bin/lms-up.sh)"
 } >&2
 exit 2
 ```
@@ -281,8 +285,9 @@ other ownership, so the copy uses `install`, not `cp`). Save it to a file and ru
 
 ```bash
 set -u
-DOTFILES=${DOTFILES:?the clone path, e.g. /Users/<account>/Projects/Personal/dotfiles (account david)}
-: "${BREW_PREFIX:?set the Homebrew prefix of hal}"
+DOTFILES=${DOTFILES:-/Users/david/Projects/Personal/dotfiles}   # david's clone
+BREW_PREFIX=${BREW_PREFIX:-$(brew --prefix 2>/dev/null)}; export BREW_PREFIX
+[ -n "$BREW_PREFIX" ] || { echo "brew is not on PATH; set BREW_PREFIX" >&2; exit 1; }
 [ -x "$DOTFILES/helpers/render_hal_lmstudio.sh" ] || { echo "admin cannot read the clone" >&2; exit 1; }
 LIVE=/Library/LaunchDaemons/dev.hal.wired-limit.plist
 JOB=system/dev.hal.wired-limit
@@ -301,8 +306,19 @@ limit_of() {  # the iogpu.wired_limit_mb a wired-limit plist sets, e.g. 57344
   plutil -extract ProgramArguments.1 raw -o - "$1" |
     sed -n 's/^iogpu\.wired_limit_mb=\([0-9][0-9]*\)$/\1/p'
 }
-check() {  # $1: the job is loaded and the wired limit is $1 (no LM Studio call here)
-  launchctl print "$JOB" >/dev/null || { echo "check: job not loaded" >&2; return 1; }
+check() {  # $1: the one-shot sysctl job exited 0 and the wired limit is $1
+  n=0
+  while :; do   # at most 30 x 2 s = 60 s: "not finished" waits, a failure stops
+    out=$(launchctl print "$JOB" 2>&1) || { echo "check: job not loaded" >&2; return 1; }
+    code=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*last exit code = //p')
+    case $code in
+      0) break ;;
+      ""|"(never exited)") ;;   # the job has not finished yet
+      *) echo "check: the sysctl job exited with $code" >&2; return 1 ;;
+    esac
+    n=$((n+1)); [ "$n" -lt 30 ] || { echo "check: sysctl job not finished after 60 s" >&2; return 1; }
+    sleep 2
+  done
   [ "$(sysctl -n iogpu.wired_limit_mb)" = "$1" ] ||
     { echo "check: iogpu.wired_limit_mb is not $1" >&2; return 1; }
   sysctl iogpu.wired_limit_mb
@@ -326,7 +342,7 @@ WANT_MB=$(limit_of "$STAGE/dev.hal.wired-limit.plist")   # the limit the new pli
 OLD_MB=$(limit_of "$LIVE")                                # the limit the live plist sets
 [ -n "$WANT_MB" ] && [ -n "$OLD_MB" ] || { echo "no wired limit in a plist" >&2; exit 1; }
 sudo -v || exit 1
-{ run cp -p "$LIVE" "$BAK" && run cmp "$LIVE" "$BAK"; } ||
+{ run cp "$LIVE" "$BAK" && run cmp "$LIVE" "$BAK"; } ||
   { echo "backup failed; nothing live changed" >&2; exit 1; }
 echo "staged: $STAGE   backup: $BAK   limit: $OLD_MB -> $WANT_MB"
 
@@ -341,7 +357,12 @@ if restore; then echo "rolled back: the old plist is loaded and passes the check
     echo "  the job is loaded"
   echo "  current limit: $(sysctl -n iogpu.wired_limit_mb)"
   echo "Recover by hand (the backup is a good copy of the old plist):"
-  echo "  sudo install -m 644 -o root -g wheel $BAK $LIVE && sudo launchctl bootstrap system $LIVE"
+  echo "  1. sudo install -m 644 -o root -g wheel $BAK $LIVE.new && cmp $BAK $LIVE.new &&"
+  echo "     sudo mv $LIVE.new $LIVE"
+  echo "  2. if the job is loaded (launchctl print $JOB exits 0): sudo launchctl bootout $JOB"
+  echo "  3. launchctl print $JOB must now exit 113 (no such service); rerun step 3 until it does"
+  echo "  4. sudo launchctl bootstrap system $LIVE"
+  echo "  5. launchctl print $JOB shows last exit code = 0, then sysctl -n iogpu.wired_limit_mb is $OLD_MB"
   echo "  or set the limit now: sudo sysctl iogpu.wired_limit_mb=$OLD_MB"
 } >&2
 exit 2
@@ -368,6 +389,8 @@ The daemon doesn't touch LM Studio, which is why its script makes no `lms` call.
   tells "not yet" (the job has not exited) from an error (it exited non-zero, or the job is
   gone). It then checks `lms ps` for 35B and `sysctl iogpu.wired_limit_mb`. It does not read
   `lms ps` while the job is still running, so a slow load doesn't trigger a rollback.
+  The daemon check waits up to 60 s for its one-shot `sysctl` job to exit 0 before it reads
+  the limit, so a failed job can't pass on an unchanged value.
 - The rollback restores the backup (checked with `cmp`), boots out whatever is loaded, waits
   until it is gone, bootstraps the backup and runs the same checks. If any of that fails, the
   script prints the state (is the live plist the backup, is the job loaded) and the exact
