@@ -1,0 +1,6 @@
+# macOS's system zprofile runs path_helper after zshenv. Restore the
+# PATH for non-interactive login shells and interactive agent shells,
+# neither of which restores it in zshrc.
+if [[ ! -o interactive || -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ]] && [[ -f "$ZDOTDIR/.zshenv" ]]; then
+  source "$ZDOTDIR/.zshenv"
+fi

@@ -69,6 +69,40 @@ literal home path.
 `NODE_VERSION` is defined in `zsh/zshenv` and used by `helpers/install_node.sh`.
 Update it there whenever upgrading Node.
 
+## Agent shells
+
+`zshrc` loads terminal conveniences only in interactive zsh with both `CLAUDECODE`
+and `CODEX_THREAD_ID` unset or empty. The guard runs before Oh My Zsh, aliases,
+lazy wrappers, prompt hooks and directory-navigation integrations.
+
+- Claude Code 2.1.348 generated a zsh snapshot with `CLAUDECODE=1` and explicitly
+  read `zshrc` in a non-interactive shell in a local harness test on 2026-12-15.
+  Bash tool calls replay the snapshot and can restore the launcher's PATH. The
+  November incident's snapshot kept aliases and public wrappers but omitted
+  their single-underscore helpers.
+- Codex 0.177.4 builds a snapshot in a login shell and explicitly sources
+  `zshrc` from its non-interactive zsh capture script. The local harness test
+  saw no `CODEX_THREAD_ID` at capture time. Codex supplies it to tool commands,
+  so the marker also covers an interactive zsh started by a tool.
+  [Codex startup source](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/shell-command/src/startup.rs)
+
+`zshenv` puts the newest installed NVM version's binaries on PATH without
+sourcing `nvm.sh`. Agent shells can use installed pyenv shims directly. The
+Homebrew Python directory is a PATH fallback on Macs with that formula
+installed. The desk Mac installer links `zsh/zprofile` to restore PATH after
+macOS's `path_helper` even for login shells that skip interactive setup. On
+an existing desk Mac, deploy that link from the main checkout before testing
+fresh sessions.
+
+The `eza` hang reproduced on 2026-12-15 with eza 0.23.5 and 10,000 files in a
+temporary Git worktree. With no file arguments and an open Unix socket as
+stdin, `eza --group-directories-first` blocked in `read`. Closing the socket's
+peer or using a closed pipe made it exit successfully with no entries. That
+release reads filenames to EOF when stdin is redirected and no paths are
+passed. The `ls` alias exposed those input semantics to agent commands.
+[eza stdin selection](https://github.com/eza-community/eza/blob/v0.23.5/src/options/stdin.rs)
+[eza input loop](https://github.com/eza-community/eza/blob/v0.23.5/src/main.rs)
+
 ## Lazy loader pattern
 All lazy loaders (FZF, pyenv, NVM, RVM) follow the same `_load_X` helper pattern.
 **Why:** Direct sourcing of NVM alone adds 200-400ms to shell startup. This pattern
@@ -160,9 +194,9 @@ the order holds in hal's non-interactive login shells too. Don't remove either l
 When it broke (found 2026-10-08), a hand-installed `claude-code@latest` cask won every nested shell
 (tmux, the agent's Bash), so `claude update` reported "managed by Homebrew" while the
 native install sat behind it. On desk Macs, `dot doctor` now fails when `claude` doesn't resolve
-to `~/.local/bin/claude` or that native install is missing. Not covered: desk non-interactive
-login shells (`zsh -l -c`) never read `zshrc`, so they keep
-`path_helper`'s order (VIL-315). Write-up:
+to `~/.local/bin/claude` or that native install is missing. Non-interactive
+desk login shells (`zsh -l -c`) get the restored order through the `zprofile`
+link (VIL-315). Write-up:
 `docs/solutions/runtime-errors/brew-shellenv-path-prepend-shadows-native-claude-2026-10-08.md`.
 
 ## OMZ plugin sync

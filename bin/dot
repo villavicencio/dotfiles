@@ -105,7 +105,7 @@ cmd_check() {
 
   echo "zsh -n (zsh config):"
   local z
-  for z in zshenv zshrc alias.sh functions.sh iterm2.zsh; do
+  for z in zshenv zprofile zshrc alias.sh functions.sh iterm2.zsh; do
     [ -f "$REPO/zsh/$z" ] || continue
     zsh -n "$REPO/zsh/$z" 2>/dev/null && echo "  $(green ok) zsh/$z" || { echo "  $(red FAIL) zsh/$z"; rc=1; }
   done

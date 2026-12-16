@@ -43,6 +43,8 @@
     - [bash helpers/migrate_codex_agents.sh, "Moving aside an unlinked Codex AGENTS.md"]
 
 - link:
+    # Restore agent runtime paths after macOS's system zprofile runs path_helper.
+    ~/.config/zsh/.zprofile: zsh/zprofile
     ~/.claude/CLAUDE.md: claude/CLAUDE.md
     # Codex global instructions. Hand-written, not the CLAUDE.md find-and-replace that
     # Codex's "import from Claude Code" produces (that copy overflowed the 32 KiB

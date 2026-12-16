@@ -1,4 +1,7 @@
-
+# Claude Code can capture this file from an interactive shell. Codex also
+# snapshots login-shell state. Keep aliases, prompt hooks and lazy wrappers
+# out of agent startup even if the harness uses an interactive shell.
+[[ -o interactive && -z "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ]] || return 0
 
 # Completion System Configuration
 zstyle ':completion:*' completer _expand _complete _ignored _approximate
@@ -138,18 +141,8 @@ fi
 
 # Lazy load NVM. NVM_DIR is exported once in zshenv ($XDG_CONFIG_HOME/nvm).
 if [[ -s "$NVM_DIR/nvm.sh" ]]; then
-  # Add default node to PATH without sourcing nvm.sh (~0ms vs ~200-400ms).
-  # `command ls` bypasses the ls alias (alias.sh) so this never depends on what
-  # ls is aliased to; `sort -V` version-sorts so the highest semver wins even
-  # when majors mix single/double digits (plain lexicographic `tail -1` would
-  # pick v9 over v20). GNU sort is on PATH via zshenv's coreutils gnubin; on
-  # Linux `sort -V` is native.
-  DEFAULT_NODE_PATH="$(command ls -d "$NVM_DIR/versions/node"/v* 2>/dev/null | sort -V | tail -1)/bin"
-  [[ -d "$DEFAULT_NODE_PATH" ]] && export PATH="$DEFAULT_NODE_PATH:$PATH"
-  unset DEFAULT_NODE_PATH
-
   # Only nvm's own commands get shims: a global CLI resolves through the PATH prepend
-  # above. Why, and the one exception: docs/reference/shell-and-path.md.
+  # in zshenv. Why, and the one exception: docs/reference/shell-and-path.md.
   _load_nvm() {
     unset -f _load_nvm nvm node npm npx
     source "$NVM_DIR/nvm.sh"
