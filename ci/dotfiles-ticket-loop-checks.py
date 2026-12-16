@@ -140,6 +140,45 @@ class Checks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.plan()
 
+    def test_done_park_wakes_once_and_keeps_item(self):
+        self.log.update(current=KEY, dispatch="lead")
+        self.workers["lead"] = dict(dispatchStatus="completed", terminalState="released",
+                                    projection=dict(outcome="succeeded"))
+        subject = KEY + " parked after fix round"
+        link = dict(kind="dispatch", ref="lead", state="completed", settledAt=2,
+                    report=dict(subject=subject))
+        self.item.return_value = dict(ITEM, status="in_progress", links=ITEM["links"] + [link])
+        with patch.object(loop, "issue", return_value=dict(issue=dict(ROW, state=dict(name="Done")))), \
+                patch.object(loop, "snapshot", return_value=(self.view, self.workers)), \
+                patch.object(loop, "authorize"), patch.object(loop, "save"), \
+                patch.object(loop, "orca") as write:
+            for slot in range(2):
+                loop.tick(CONFIG, self.log, slot)
+            write.assert_called_once()
+            self.assertEqual(write.call_args.args[:2], ("orchestration", "send"))
+            self.assertIn(subject, write.call_args.args[-1])
+            self.assertEqual(self.log["current"], KEY)
+            self.assertEqual(self.plan(), "hold")
+
+    def test_new_window_preview(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(loop, "ROOT", Path(tmp)), \
+                patch.object(loop, "snapshot", return_value=(dict(self.view, todo=0, ready={}), {})), \
+                patch.object(loop, "apply") as apply, patch.object(loop.time, "time", return_value=2), \
+                patch.dict(loop.os.environ, ORCA_AGENT_SESSION_ID="home"), patch("builtins.print") as output:
+            (Path(tmp) / "activation.json").write_text(json.dumps(
+                dict(CONFIG, start=0, end=86400, enabled=True)))
+            loop.save(dict(self.log, window=-86400, completed=[-86399], low=True, sent=["old"]))
+            state = Path(tmp) / "ledger.json"
+            before = state.read_bytes()
+            with patch.object(loop, "save") as save:
+                loop.run(False)
+                save.assert_not_called()
+                apply.assert_not_called()
+            self.assertEqual(state.read_bytes(), before)
+            loop.run(True)
+            self.assertEqual([json.loads(c.args[0])["action"] for c in output.call_args_list],
+                             [["groom", "low queue"]] * 2)
+
     def test_cancel_after_final_reads(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(loop, "ROOT", Path(tmp)), \
                 patch.dict(loop.os.environ, ORCA_AGENT_SESSION_ID="home"), \

@@ -226,7 +226,7 @@ def finish(config, key, workers, expected):
     row = issue(key)["issue"]
     require(row["project"]["id"] == config["project"], "project changed")
     subject = dispatch["report"]["subject"]
-    if subject == f"{key} parked after fix round" and row["state"]["name"] != "Done":
+    if subject == f"{key} parked after fix round":
         return ("wake", key + " parked after fix round")
     if row["state"]["name"] == "Backlog" and subject == f"{key} returned to Backlog":
         return ("skip", key)
@@ -388,12 +388,12 @@ def run(live, day=False):
     config = json.loads(policy.read_text()) if live or policy.exists() else {}
     ledger = json.loads(state.read_text()) if live or state.exists() else dict(
         used=[], current=None, sent=[], low=False)
+    if "start" in config and ledger.get("window") != config["start"]:
+        ledger.update(window=config["start"], completed=[], sent=[], low=False)
     if not live:
         return tick(config, ledger)
     require(not ledger.get("pending"), "reconcile uncertain write before resuming")
     start = config["start"]
-    if ledger.get("window") != start:
-        ledger.update(window=start, completed=[], sent=[], low=False)
     first = len(ledger["completed"])
     require(all(start + i * INTERVAL <= stamp < start + (i + 1) * INTERVAL
                 for i, stamp in enumerate(ledger["completed"])), "invalid coverage")
