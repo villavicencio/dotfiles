@@ -15,9 +15,12 @@ installed into `~/.agents/skills/dv`. Personal MacBook only; `./install` and Dot
 - An existing `dv` without `.dv-sync` is a hand copy: it moves to `~/.agents/dv-backups/dv.<YYYYmmdd-HHMMSS>`
   (outside `skills/`, so an app scanning that folder never sees a second dv). It is never deleted.
   Other folders in `~/.agents/skills/` (Orca's skills) are never touched.
-- The LaunchAgent serializes its scheduled runs; the script has no lock file. Before creating the staging
-  folder it removes any existing `~/.agents/skills/.dv-sync-staging`; once staging exists, an EXIT trap
-  removes it. A no-op exits before this cleanup is armed.
+- Every sync, whether started by the LaunchAgent or manually by `dv-update`, holds an advisory lock on
+  `~/.agents/skills/.dv-sync.lock`. A concurrent run waits, then re-checks the live copy. The running
+  process holds the lock through staging, promotion and cleanup; the kernel releases it on every exit,
+  including a crash. The lock file stays in place and is never taken over or removed. Before creating the
+  staging folder a run removes any existing `~/.agents/skills/.dv-sync-staging`; once staging exists, an
+  EXIT trap removes it. A no-op exits before this cleanup is armed.
 - Logs one line per copy or failure to `~/Library/Logs/dv-sync.log`, plus the first line of
   `dv_latest_check.py` (needs `gh` and network; a failure is logged and keeps the copy). After a copy,
   open FreeMilk's Integrations > Codex Skills page to rescan.

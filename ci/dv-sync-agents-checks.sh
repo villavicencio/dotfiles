@@ -27,7 +27,10 @@ ok() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $
 STUB="$T/stub"; mkdir -p "$STUB"
 printf '%s\n' '#!/bin/sh' 'echo "stub-check: ok $(basename "$2")"' > "$STUB/check"
 printf '%s\n' '#!/bin/sh' 'echo "stub-check: no network" >&2; exit 3' > "$STUB/check-fail"
-chmod +x "$STUB/check" "$STUB/check-fail"
+printf '%s\n' '#!/bin/sh' ': > "$HOLD_STARTED"' 'n=0' \
+  'while [ ! -e "$HOLD_RELEASE" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n+1)); done' \
+  '[ -e "$HOLD_RELEASE" ] || exit 98' 'echo "stub-check: ok $(basename "$2")"' > "$STUB/check-hold"
+chmod +x "$STUB/check" "$STUB/check-fail" "$STUB/check-hold"
 
 # mkplugin DIR VERSION: a plugin tree shaped like Claude Code's cache copy.
 mkplugin() {
@@ -54,6 +57,11 @@ mkhome() {
 run() { OUT="$(HOME="$H" DV_SYNC_CHECK_CMD="$STUB/check" "$SYNC" 2>&1)"; RC=$?; }
 tree() { (cd "$1" && find . -print | sort); }
 siblings_ok() { [ "$(cat "$H/.agents/skills/orca-skill/SKILL.md")" = orca ]; }
+wait_for_file() { # bound every background wait; return 1 if the file never appears
+  local file="$1" n=0
+  while [ ! -e "$file" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n+1)); done
+  [ -e "$file" ]
+}
 
 # 1. First copy.
 mkhome a 1.0.0
@@ -159,6 +167,41 @@ ok "dv-update: second run adds only claude's own notes (no copy)" 'case "$OUT" i
 mkhome f 1.0.0
 OUT="$(HOME="$H" PATH="/usr/bin:/bin" DV_SYNC_CHECK_CMD="$STUB/check" "$UPDATE" 2>&1)"; RC=$?
 ok "dv-update: no claude, still syncs" '[ $RC -eq 0 ] && [ -f "$H/.agents/skills/dv/.dv-sync" ]'
+
+# 8b. All sync invocations share one entry point. Hold the first run in its post-copy check,
+# then start a second against a newer release: the second must not finish until the first exits.
+mkhome concurrent 1.0.0
+HOLD_STARTED="$T/check-started"; HOLD_RELEASE="$T/check-release"
+A_RC="$T/concurrent-a.rc"; B_RC="$T/concurrent-b.rc"; B_STARTED="$T/concurrent-b.started"
+(
+  HOME="$H" DV_SYNC_CHECK_CMD="$STUB/check-hold" HOLD_STARTED="$HOLD_STARTED" HOLD_RELEASE="$HOLD_RELEASE" \
+    "$SYNC" > "$T/concurrent-a.out" 2>&1
+  echo $? > "$A_RC"
+) &
+A_PID=$!
+ok "concurrent syncs: first run reaches its post-copy check" 'wait_for_file "$HOLD_STARTED"'
+newrelease
+(
+  : > "$B_STARTED"
+  HOME="$H" DV_SYNC_CHECK_CMD="$STUB/check" "$SYNC" > "$T/concurrent-b.out" 2>&1
+  echo $? > "$B_RC"
+) &
+B_PID=$!
+ok "concurrent syncs: second run starts" 'wait_for_file "$B_STARTED"'
+second_early=no; n=0
+while [ "$n" -lt 40 ]; do
+  if [ -e "$B_RC" ]; then second_early=yes; break; fi
+  sleep 0.05; n=$((n+1))
+done
+: > "$HOLD_RELEASE"
+ok "concurrent syncs: both runs finish within the deadline" 'wait_for_file "$A_RC" && wait_for_file "$B_RC"'
+[ -e "$A_RC" ] || kill "$A_PID" 2>/dev/null || true
+[ -e "$B_RC" ] || kill "$B_PID" 2>/dev/null || true
+wait "$A_PID" 2>/dev/null || true
+wait "$B_PID" 2>/dev/null || true
+ok "concurrent syncs: second waits for the first run" '[ "$second_early" = no ]'
+ok "concurrent syncs: both runs succeed" '[ -f "$A_RC" ] && [ -f "$B_RC" ] && [ "$(cat "$A_RC")" = 0 ] && [ "$(cat "$B_RC")" = 0 ]'
+ok "concurrent syncs: newer release wins after serialization" 'grep -q "^version=2.0.0$" "$H/.agents/skills/dv/.dv-sync"'
 
 # 9. The installer: render everywhere; dry run and install on macOS only (it refuses other systems), under a fake HOME with a stub launchctl.
 PL="$("$INSTALLER" --home /home/x --brew-prefix /brew --render)"

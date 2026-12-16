@@ -22,6 +22,7 @@ SKILLS="$HOME/.agents/skills"
 TARGET="$SKILLS/dv"
 STAGING="$SKILLS/.dv-sync-staging"
 ASIDE="$SKILLS/.dv-sync-old"
+LOCK="$SKILLS/.dv-sync.lock"
 # Hand copies are moved outside ~/.agents/skills so an app scanning it never sees a second dv.
 BACKUPS="$HOME/.agents/dv-backups"
 PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"
@@ -133,6 +134,29 @@ src="${inst#*$'\t'}"
 [ ! -L "$TARGET" ] || fail "$TARGET is a symlink; refusing to touch it"
 { [ ! -e "$TARGET" ] || [ -d "$TARGET" ]; } || fail "$TARGET exists and is not a directory"
 mkdir -p "$SKILLS" || fail "cannot create $SKILLS"
+
+# Serialize every sync, whether launchd or dv-update started it. Python holds an advisory lock on
+# an inherited descriptor and execs this script, so the kernel releases it on every exit (including
+# a crash); the file stays in place and there is no stale-lock takeover. The parent reports lock or
+# exec failures with the script's usual logging. The child exits before Python's caller resumes.
+if [ "${DV_SYNC_LOCKED:-0}" != 1 ]; then
+  DV_SYNC_LOCKED=1 python3 -I -c '
+import fcntl, os, stat, sys
+try:
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(sys.argv[1], flags, 0o600)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        raise OSError("lock is not a regular file")
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    os.set_inheritable(fd, True)
+    os.execv(sys.argv[2], [sys.argv[2]] + sys.argv[3:])
+except OSError:
+    sys.exit(98)
+' "$LOCK" "$0" "$@"
+  rc=$?
+  [ "$rc" -ne 98 ] || fail "cannot run under the lock $LOCK"
+  exit "$rc"
+fi
 
 STAGED=0
 # shellcheck disable=SC2329  # called from the EXIT trap
