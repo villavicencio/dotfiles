@@ -900,6 +900,12 @@ After the move:
   David chose this layout knowing that; Atlas's hourly check is the alarm for it.
 - Don't run `DOTFILES_PROFILE=server ./install` as `hal` from `david`'s clone until VIL-736:
   it writes into the repo.
+- A dotfiles link added to the repo after the move is made by hand as `hal`, pointing at the
+  same file in `david`'s clone; nothing on hal creates it until the server install can run as
+  `hal` (VIL-736). `~/.local/bin/model-credit` is the first (VIL-1037): as `hal`,
+  `ln -s ~david/Projects/Personal/dotfiles/bin/model-credit ~/.local/bin/model-credit`.
+  `LINKS` in `helpers/hal_shared_clone.sh` stays the move's inventory of the 24 links it made;
+  a link added afterwards doesn't go into it.
 - `hal`'s old clone moves to `~/Projects/Personal/dotfiles.pre-vil700` after one night
   (step 7). Nothing deletes it.
 
