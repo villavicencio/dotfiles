@@ -305,15 +305,23 @@ minutes after the push, and posts a PR comment for each review from David's acco
 with `<!-- review-stack:head=<full sha> run=<id> -->`. A head usually gets one; an incremental
 round gets two (below). There is no trigger comment and no quota. Wait for the verdict with the
 shared function, never a hand-written poll. It returns a comment only if the head is unchanged
-after reading it, so a push while it waits moves it on to the new head. Only exit 0 means a
-verdict:
+after reading it, so a push while it waits moves it on to the new head. Exits 0 and 6 include
+a verdict. Exit 6 means the fix-round budget has been reached.
 
 ```bash
 source <dotfiles clone>/bin/lib/mergewren-review.sh   # ~/Projects/Personal/dotfiles on the desk Macs
 mergewren_review <pr> [owner/repo]   # 0 verdict + the comment; 1 GitHub error; 2 PENDING after 20 min;
                                      # 3 draft; 4 a review comment with no verdict line (printed: read it);
-                                     # 5 a final `no verdict` (printed): the review didn't complete, not a pass
+                                     # 5 a final `no verdict` (printed): the review didn't complete, not a pass;
+                                     # 6 non-mergeable verdict (printed) on the fourth or later reviewed head
 ```
+
+With a verdict, the helper prints `ROUND <n>` to stderr. It counts distinct heads in
+MergeWren comments on the PR, so an incremental placeholder and its full confirmation
+count as one head. On a non-mergeable third head, `THIRD FIX ROUND` reminds you to
+check the [fix-round rules](#fix-rounds) before acting and the helper returns 0.
+On a non-mergeable fourth or later head, `FIX-ROUND BUDGET REACHED` directs you to
+bring David the open findings before another fix round and the helper returns 6.
 
 Why it reads comments this way (hal-pilot#4, 2026-11-02, where MergeWren flagged the old
 one-line poll):

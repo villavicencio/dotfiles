@@ -19,7 +19,8 @@ if [ $# = 0 ]; then "$0" bash; a=$?; "$0" zsh; exit $((a | $?)); fi
 SH=$1
 SHFLAGS=$( [ "$SH" = zsh ] && echo -f )  # zsh -f: skip ~/.zshenv, which rebuilds PATH ahead of the stub
 LIB="$REPO/bin/lib/mergewren-review.sh"
-A=aaaaaaa1111111111111111111111111111111111 B=bbbbbbb2222222222222222222222222222222222
+A=aaaaaaa111111111111111111111111111111111 B=bbbbbbb222222222222222222222222222222222
+C=ccccccc333333333333333333333333333333333 D=ddddddd444444444444444444444444444444444
 pass=0 fail=0
 
 ok()  { pass=$((pass+1)); echo "  ok   $*"; }
@@ -101,6 +102,7 @@ run
 check "returns 0" '[ $RC = 0 ]'
 check "waited past the placeholder" '[ "$(polls)" = 3 ]'
 check "prints the full review" 'grep -qF "$MERGEABLE" "$T/out" && ! grep -q "full confirmation" "$T/out"'
+check "counts one head for both comments" 'grep -qx "ROUND 1" "$T/err"'
 done_
 
 echo "3. Placeholder with a declined count, then the full review"
@@ -161,6 +163,30 @@ check "a draft returns 3" '[ $RC = 3 ]'
 done_
 f0=$fail; setup; touch "$T/fail-list"; run
 check "a failed comment listing returns 1" '[ $RC = 1 ] && grep -q "^ERROR" "$T/err"'
+done_
+
+echo "11. Fix-round notices and budget"
+NOT_MERGEABLE='MergeWren: not mergeable — 1 open at medium+'
+f0=$fail; setup
+first=$(comment 1 villavicencio "$A" "$MERGEABLE")
+second=$(comment 2 villavicencio "$B" "$NOT_MERGEABLE")
+third=$(comment 3 villavicencio "$C" "$NOT_MERGEABLE")
+fourth=$(comment 4 villavicencio "$D" "$NOT_MERGEABLE")
+quoted=$(comment 5 villavicencio "$D" "$MERGEABLE" | jq '.body |= ("Quoted review:\n" + .)')
+other=$(comment 6 other-author "$D" "$MERGEABLE")
+
+state "$T" "$B" "$first" "$second" "$quoted" "$other"; run
+check "round 2 returns 0 and prints neither notice" '[ $RC = 0 ] && grep -qx "ROUND 2" "$T/err" && ! grep -Eq "THIRD FIX ROUND|FIX-ROUND BUDGET" "$T/err"'
+state "$T" "$C" "$first" "$second" "$third"; run
+check "round 3 returns 0 and prints the third-round notice" '[ $RC = 0 ] && grep -qx "ROUND 3" "$T/err" && grep -q "^THIRD FIX ROUND:" "$T/err" && ! grep -q "FIX-ROUND BUDGET" "$T/err"'
+state "$T" "$D" "$first" "$second" "$third" "$fourth"; run
+check "round 4 returns 6 with the verdict and budget line" '[ $RC = 6 ] && grep -qx "ROUND 4" "$T/err" && grep -q "^FIX-ROUND BUDGET REACHED:" "$T/err" && grep -qF "$NOT_MERGEABLE" "$T/out"'
+state "$T" "$C" "$first" "$second" "$(comment 3 villavicencio "$C" "$MERGEABLE")"; run
+check "mergeable round 3 returns 0 and prints neither notice" '[ $RC = 0 ] && grep -qx "ROUND 3" "$T/err" && ! grep -Eq "THIRD FIX ROUND|FIX-ROUND BUDGET" "$T/err"'
+state "$T" "$D" "$first" "$second" "$third" "$(comment 4 villavicencio "$D" "$MERGEABLE")"; run
+check "mergeable round 4 returns 0 and prints neither notice" '[ $RC = 0 ] && grep -qx "ROUND 4" "$T/err" && ! grep -Eq "THIRD FIX ROUND|FIX-ROUND BUDGET" "$T/err"'
+state "$T" "$D" "$first" "$second" "$third" "$(comment 4 villavicencio "$D" "$INCOMPLETE")"; run
+check "incomplete round 4 still returns 5" '[ $RC = 5 ] && grep -q "^NO VERDICT:" "$T/err" && ! grep -q "FIX-ROUND BUDGET" "$T/err"'
 done_
 
 echo "$SH: $pass passed, $fail failed"
