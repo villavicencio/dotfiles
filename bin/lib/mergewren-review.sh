@@ -7,14 +7,22 @@
 # review". This file is the only copy; edit it here.
 
 # Polls every MERGEWREN_POLL_S seconds (60) for up to MERGEWREN_WAIT_S (1200), re-reading the
-# head each time, so a push while waiting moves it to the new head. Returns 0 and prints the
-# review comment once one with a verdict exists for the current head; 1 on a GitHub error;
+# head each time, so a push while waiting moves it to the new head. Prints the review comment
+# once one with a verdict exists for the current head and returns 0 unless the fix-round
+# budget has been reached (exit 6); 1 on a GitHub error;
 # 2 when none arrived in time (PENDING); 3 for a draft, which MergeWren never reviews; 4, with
 # the comment printed, when the latest review comment has no "MergeWren: " verdict line; 5, with
 # the comment printed, when its verdict line is a final "MergeWren: no verdict — …" (the review
-# didn't complete, e.g. "review incomplete"): nothing follows it, and it isn't a pass.
+# didn't complete, e.g. "review incomplete"): nothing follows it, and it isn't a pass; 6, with
+# the comment printed, on the fourth or later reviewed head with a non-mergeable verdict
+# (FIX-ROUND BUDGET REACHED: bring David the open findings; don't start another fix round).
+# On stderr it also prints "ROUND <n>", the number of distinct heads MergeWren has reviewed on
+# the PR (comments from David's account starting with the review-stack:head= marker), and on a
+# third reviewed head with a non-mergeable verdict the THIRD FIX ROUND notice, still returning 0.
+# The fix-round rules behind those lines are in docs/agents/code-review.md, "Fix rounds".
 mergewren_review() {
-  local N=${1:-} R=${2:-} poll=${MERGEWREN_POLL_S:-60} wait=${MERGEWREN_WAIT_S:-1200} info h draft ids id body verdict now
+  local N=${1:-} R=${2:-} poll=${MERGEWREN_POLL_S:-60} wait=${MERGEWREN_WAIT_S:-1200}
+  local info h draft reviews selection round id body verdict now
   # $SECONDS (bash and zsh) rather than summing sleeps, so a 0 s poll still times out.
   local deadline=$((SECONDS + wait))
   [ -n "$N" ] || { echo "usage: mergewren_review <pr> [owner/repo]" >&2; return 1; }
@@ -29,10 +37,18 @@ mergewren_review() {
     [ "$draft" = false ] || { echo "DRAFT: MergeWren skips drafts; gh pr ready $N -R $R" >&2; return 3; }
     # MergeWren posts from David's account, and its comment starts with the marker, so a
     # comment that only quotes the marker doesn't count. The REST list is paged in full.
-    ids=$(gh api --paginate "repos/$R/issues/$N/comments?per_page=100" --jq ".[]
-      | select(.user.login == \"villavicencio\" and (.body | startswith(\"<!-- review-stack:head=$h \")))
-      | .id") || { echo "ERROR: listing PR $N's comments failed" >&2; return 1; }
-    id=$(printf '%s\n' "$ids" | tail -n 1)
+    reviews=$(gh api --paginate "repos/$R/issues/$N/comments?per_page=100" --jq '.[]
+      | select(.user.login == "villavicencio" and (.body | startswith("<!-- review-stack:head=")))
+      | (.body | split(" ")[1] | ltrimstr("review-stack:head=")) as $head
+      | select(($head | test("^[0-9a-f]{40}$")) and (.body | startswith("<!-- review-stack:head=\($head) ")))
+      | "\($head) \(.id)"') || { echo "ERROR: listing PR $N's comments failed" >&2; return 1; }
+    # Count across all pages and use the latest comment for the current head.
+    selection=$(printf '%s\n' "$reviews" | awk -v head="$h" '
+      NF == 2 && !seen[$1]++ { round++ }
+      $1 == head { id = $2 }
+      END { print round+0, id }
+    ')
+    round=${selection%% *} id=${selection#* }
     if [ -n "$id" ]; then
       body=$(gh api "repos/$R/issues/comments/$id" --jq .body) \
         || { echo "ERROR: reading comment $id failed" >&2; return 1; }
@@ -58,6 +74,17 @@ mergewren_review() {
                 echo "NO VERDICT: the review of $h didn't complete and isn't a pass; read the comment" >&2
                 return 5 ;;
             esac
+            printf 'ROUND %s\n' "$round" >&2
+            case $verdict in
+              "MergeWren: mergeable"|"MergeWren: mergeable "*) return 0 ;;
+            esac
+            if [ "$round" -ge 4 ]; then
+              echo "FIX-ROUND BUDGET REACHED: bring David the open findings; don't start another fix round" >&2
+              return 6
+            fi
+            if [ "$round" -eq 3 ]; then
+              echo 'THIRD FIX ROUND: only if every open finding is low or medium and on the last fix'\''s lines (docs/agents/code-review.md, "Fix rounds"); otherwise bring David the open findings' >&2
+            fi
             return 0
           fi
           continue ;;
