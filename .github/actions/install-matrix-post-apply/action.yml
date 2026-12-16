@@ -94,7 +94,7 @@ runs:
         trap 'rm -rf "$work"' EXIT
         out_file="$work/out"; err_file="$work/err"
 
-        probe='print -r -- "ls=$(whence -w ls)"; print -r -- "nvm=$(whence -w nvm 2>&1 || true)"; print -r -- "python=$(whence -w python 2>&1 || true)"; print -r -- "node_path=$(whence -p node 2>/dev/null || true)"; print -r -- "npm_path=$(whence -p npm 2>/dev/null || true)"; print -r -- "npx_path=$(whence -p npx 2>/dev/null || true)"; print -r -- "python_path=$(whence -p python 2>/dev/null || true)"; print -r -- "date_path=$(whence -p date 2>/dev/null || true)"'
+        probe='print -r -- "ls=$(whence -w ls)"; for key in nvm python node npm npx pip; do print -r -- "${key}=$(whence -w "$key" 2>&1 || true)"; done; print -r -- "node_path=$(whence -p node 2>/dev/null || true)"; print -r -- "npm_path=$(whence -p npm 2>/dev/null || true)"; print -r -- "npx_path=$(whence -p npx 2>/dev/null || true)"; print -r -- "python_path=$(whence -p python 2>/dev/null || true)"; print -r -- "date_path=$(whence -p date 2>/dev/null || true)"'
 
         run_shell() { # <0|1 interactive> <none|CLAUDECODE|CODEX_THREAD_ID> [login] [explicit source]
           local interactive="$1" marker="$2" login="${3:-0}" explicit="${4:-0}"
@@ -129,8 +129,11 @@ runs:
         fail() { echo "::error::$*" >&2; exit 1; }
         no_wrappers() { # <label> <output>
           [ "$(field "$2" ls)" = "ls: command" ] || fail "$1: ls is still an alias: $(field "$2" ls)"
-          case "$(field "$2" nvm)" in *function*) fail "$1: nvm lazy wrapper is still defined";; esac
-          case "$(field "$2" python)" in *function*) fail "$1: python lazy wrapper is still defined";; esac
+          for key in nvm python node npm npx pip; do
+            case "$(field "$2" "$key")" in
+              *function*|*alias*) fail "$1: $key wrapper is still defined: $(field "$2" "$key")";;
+            esac
+          done
         }
         same_runtime() { # <label> <agent output> <base output>
           local bin base_bin python
@@ -152,9 +155,21 @@ runs:
         nvm_bin=""
         if [ "$(uname)" = Darwin ] && [ "${DOTFILES_PROFILE:-desk}" != server ]; then
           is_desk_macos=1
-          node_version="$(sed -n 's/^export NODE_VERSION=//p' zsh/zshenv | head -1)"
-          [ -n "$node_version" ] || fail "could not read NODE_VERSION from zsh/zshenv"
-          nvm_bin="$HOME/.config/nvm/versions/node/v$node_version/bin"
+          pinned_version="$(sed -n 's/^export NODE_VERSION=//p' zsh/zshenv | head -1)"
+          [ -n "$pinned_version" ] || fail "could not read NODE_VERSION from zsh/zshenv"
+          [ -x "$HOME/.config/nvm/versions/node/v$pinned_version/bin/node" ] \
+            || fail "pinned NVM node v$pinned_version is missing"
+          nvm_node="$(python3 - <<'PY'
+        import glob, os
+        paths = [p for p in glob.glob(os.path.expanduser("~/.config/nvm/versions/node/v*/bin/node")) if os.access(p, os.X_OK)]
+        def ver(p):
+            name = os.path.basename(os.path.dirname(os.path.dirname(p)))[1:]
+            return tuple(int(x) for x in name.split(".") if x.isdigit())
+        print(max(paths, key=ver) if paths else "")
+        PY
+          )"
+          [ -n "$nvm_node" ] || fail "no installed NVM node found"
+          nvm_bin="$(dirname "$nvm_node")"
           for b in node npm npx; do
             [ -x "$nvm_bin/$b" ] || fail "expected NVM $b is missing: $nvm_bin/$b"
           done
@@ -213,9 +228,32 @@ runs:
 
         out="$(run_shell 0 none 1)"
         no_wrappers "marker-free non-interactive login" "$out"
+        for key in node npm npx python; do
+          if [ -n "$(field "$base" "${key}_path")" ]; then
+            bin="$(field "$out" "${key}_path")"
+            [ -n "$bin" ] && [ -x "$bin" ] || fail "marker-free non-interactive login: $key executable [$bin] is missing"
+          fi
+        done
+        if [ "$is_desk_macos" = 1 ]; then
+          if [ -n "$date_expected" ]; then
+            [ "$(field "$out" date_path)" != "$date_expected" ] \
+              || fail "marker-free desk login unexpectedly restored GNU date after path_helper"
+            [ -x "$(field "$out" date_path)" ] || fail "marker-free desk login date path is missing: [$(field "$out" date_path)]"
+          fi
+        else
+          same_runtime "marker-free non-interactive login" "$out" "$base"
+          if [ -n "$date_expected" ]; then
+            [ "$(field "$out" date_path)" = "$date_expected" ] \
+              || fail "marker-free non-interactive login: date resolves to [$(field "$out" date_path)], expected [$date_expected]"
+          fi
+        fi
         out="$(run_shell 0 none)"
         no_wrappers "sourced non-interactive marker-free" "$out"
         same_runtime "sourced non-interactive marker-free" "$out" "$base"
+        if [ -n "$date_expected" ]; then
+          [ "$(field "$out" date_path)" = "$date_expected" ] \
+            || fail "sourced non-interactive marker-free: date resolves to [$(field "$out" date_path)], expected [$date_expected]"
+        fi
         echo "ok: agent shells skip aliases and wrappers for both markers"
 
         # Controlled Python resolution: active venv first, pyenv shims fallback.

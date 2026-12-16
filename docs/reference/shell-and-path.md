@@ -93,9 +93,11 @@ shell's `path_helper` cannot undo the PATH order without loading that setup.
 `zshenv` puts the newest installed NVM version's binaries on PATH without
 sourcing `nvm.sh`. Marked agent shells put an active virtual environment's
 `bin` directory first, or use installed pyenv shims when no usable environment
-is active; marker-free shells, including Codex's capture shell, keep their
-inherited PATH. The Homebrew Python directory is a PATH fallback on Macs with
-that formula installed. Desk installs do not link a managed
+is active. Marker-free shells, including Codex's capture shell, get no
+explicit virtual-environment or pyenv-shim promotion; interpreter precedence
+follows the normal `zshenv` and login-profile PATH changes. The Homebrew Python
+directory is a PATH fallback on Macs with that formula installed. Desk
+installs do not link a managed
 `$ZDOTDIR/.zprofile` (only the server profile does, VIL-315), so they do not
 restore the repository's PATH order for non-interactive login shells; an
 existing third-party profile, such as OrbStack's regular file on desk Macs,
