@@ -88,6 +88,9 @@ Full ladder: `docs/agents/web-research.md`.
 ## Documents
 - Collaborative docs (plans, specs, memos, drafts) go to Proof via the `proof` skill, titled `Plan: YYYY-MM-DD topic`, `Brainstorm: …`, `Draft: …`, `Reference: …`, `SOUL — <Persona>`. Code-adjacent docs (README, `docs/`, `CLAUDE.md`/`AGENTS.md`, `HANDOFF.md`) stay in the repo. API limits and naming table: `docs/agents/proof.md`.
 
+## dv skills
+- Your dv skills plugin comes from the published release of GitHub repo `villavicencio/skills` (tags `dv--v<version>`), the copy at `~/.agents/skills/dv`. At session start, compare that copy's version (`jq -r .version ~/.agents/skills/dv/.claude-plugin/plugin.json`) with the latest stable `dv--v` release tag (`gh release list -R villavicencio/skills --limit 100 --exclude-drafts --exclude-pre-releases`; the highest version wins). If the copy is older, replace it with that release's `plugins/dv` from the tag's tarball (`https://github.com/villavicencio/skills/archive/refs/tags/<tag>.tar.gz`) and rescan your skills. If the releases can't be read, say so and change nothing (2026-12-16).
+
 ## Subagents
 - Only when I ask, or when an invoked skill's procedure requires them. Invoking the skill is the request. Its subagents exist for independence (`dv:critique`'s three lenses), so never simulate them in-context; the output looks the same and is worthless.
 - Invoking `dv:manager-mode`, or a line in a project's `CLAUDE.md`/`AGENTS.md` that makes that mode standing, is the ask this rule requires. The skill is in the `dv` plugin (repo `villavicencio/skills`, `plugins/dv/skills/manager-mode/SKILL.md`).
