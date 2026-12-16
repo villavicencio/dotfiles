@@ -79,6 +79,83 @@ runs:
           exit 1
         fi
 
+    - name: R11 assertion (agent shells skip interactive conveniences, marker-free keeps them)
+      # Exercises the zshrc guard after install: marker-free interactive zsh
+      # still loads aliases and wrappers; each agent marker (interactive,
+      # interactive login, and explicit non-interactive sourcing) skips them
+      # and resolves the runtime executables. A marked login shell must also
+      # restore the GNU coreutils PATH order after macOS path_helper.
+      shell: bash
+      run: |
+        set -eo pipefail
+        probe='print -r -- "ls=$(whence -w ls)"; print -r -- "nvm=$(whence -w nvm 2>&1 || true)"; print -r -- "python=$(whence -w python 2>&1 || true)"; print -r -- "node_path=$(whence -p node 2>/dev/null || true)"; print -r -- "python_path=$(whence -p python 2>/dev/null || true)"; print -r -- "date_path=$(whence -p date 2>/dev/null || true)"'
+        run_shell() { # <0|1 interactive> <none|CLAUDECODE|CODEX_THREAD_ID> [login]
+          local interactive="$1" marker="$2" login="${3:-0}"
+          local flags=() env_args=() script
+          [ "$interactive" = 1 ] && flags+=(-i)
+          [ "$login" = 1 ] && flags+=(-l)
+          env_args=(env -u CLAUDECODE -u CODEX_THREAD_ID TERM_PROGRAM=x TMUX=)
+          case "$marker" in
+            CLAUDECODE) env_args+=(CLAUDECODE=1) ;;
+            CODEX_THREAD_ID) env_args+=(CODEX_THREAD_ID=ci) ;;
+          esac
+          if [ "$interactive" = 0 ]; then
+            script='source "${ZDOTDIR:-$HOME/.config/zsh}/.zshrc"; '"$probe"
+          else
+            script="$probe"
+          fi
+          "${env_args[@]}" zsh "${flags[@]}" -c "$script" 2>/dev/null | tr '\007' '\n'
+        }
+        field() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -1; }
+        fail() { echo "::error::$*"; exit 1; }
+        no_wrappers() { # <label> <output>
+          [ "$(field "$2" ls)" = "ls: command" ] || fail "$1: ls is still an alias: $(field "$2" ls)"
+          case "$(field "$2" nvm)" in *function*) fail "$1: nvm lazy wrapper is still defined";; esac
+          case "$(field "$2" python)" in *function*) fail "$1: python lazy wrapper is still defined";; esac
+        }
+        same_runtime() { # <label> <agent output> <base output>
+          local node base_node python
+          node="$(field "$2" node_path)"
+          base_node="$(field "$3" node_path)"
+          if [ -n "$base_node" ]; then
+            [ "$node" = "$base_node" ] || fail "$1: node resolves to [$node], marker-free shell resolves [$base_node]"
+          fi
+          python="$(field "$2" python_path)"
+          if [ -n "$(field "$3" python_path)" ]; then
+            [ -n "$python" ] && [ -x "$python" ] || fail "$1: python executable [$python] is missing"
+          fi
+        }
+
+        base="$(run_shell 1 none)"
+        if [ "$(field "$base" ls)" != "ls: alias" ]; then
+          fail "marker-free interactive zsh lost its ls alias: $(field "$base" ls)"
+        fi
+        echo "ok: marker-free interactive zsh keeps ls alias and nvm=[$(field "$base" nvm)]"
+
+        for marker in CLAUDECODE CODEX_THREAD_ID; do
+          out="$(run_shell 1 "$marker")"
+          no_wrappers "interactive $marker" "$out"
+          same_runtime "interactive $marker" "$out" "$base"
+
+          out="$(run_shell 0 "$marker")"
+          no_wrappers "sourced non-interactive $marker" "$out"
+          same_runtime "sourced non-interactive $marker" "$out" "$base"
+
+          out="$(run_shell 1 "$marker" 1)"
+          no_wrappers "login interactive $marker" "$out"
+          same_runtime "login interactive $marker" "$out" "$base"
+          brew_prefix=/usr/local
+          [ "$(uname -m)" = arm64 ] && brew_prefix=/opt/homebrew
+          if [ -x "$brew_prefix/opt/coreutils/libexec/gnubin/date" ]; then
+            [ "$(field "$out" date_path)" = "$brew_prefix/opt/coreutils/libexec/gnubin/date" ] \
+              || fail "login interactive $marker: date resolves to [$(field "$out" date_path)], not GNU coreutils"
+          fi
+        done
+        out="$(run_shell 0 none)"
+        no_wrappers "sourced non-interactive marker-free" "$out"
+        same_runtime "sourced non-interactive marker-free" "$out" "$base"
+        echo "ok: agent shells skip aliases and wrappers for both markers"
+
     - name: R5 assertion (all OMZ custom plugins fully installed)
       # Guards BOOT-01 directly: helpers/install_omz.sh must install every
       # OMZ custom plugin as a real git checkout. The bash-3.2 associative-

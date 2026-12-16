@@ -1,7 +1,15 @@
 # Claude Code can capture this file from an interactive shell. Codex also
 # snapshots login-shell state. Keep aliases, prompt hooks and lazy wrappers
 # out of agent startup even if the harness uses an interactive shell.
-[[ -o interactive && -z "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ]] || return 0
+if [[ ! -o interactive ]]; then
+  return 0
+fi
+if [[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ]]; then
+  # A login agent shell runs path_helper after zshenv; restore its PATH order
+  # without loading any of the interactive setup below.
+  [[ -f "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"
+  return 0
+fi
 
 # Completion System Configuration
 zstyle ':completion:*' completer _expand _complete _ignored _approximate

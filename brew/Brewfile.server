@@ -22,7 +22,7 @@ brew "bat"                  # zshenv LESSOPEN (guarded)
 brew "neovim"               # zshenv EDITOR=nvim; alias vim=nvim. No config is
                             # linked on the server (see dotbot-conf/base.yaml)
 brew "tree"                 # functions.sh `tre`
-brew "coreutils"            # zshenv puts gnubin first on PATH; zshrc `sort -V`
+brew "coreutils"            # zshenv puts gnubin first on PATH
 
 # --- Git: what git/gitconfig and git/gitconfig.server name ---
 brew "git"

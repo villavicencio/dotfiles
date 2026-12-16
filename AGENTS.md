@@ -188,11 +188,11 @@ When adding another, check whether its installer edits shell rc files and suppre
 an unguarded installer dirties tracked files.
 
 ### NVM lazy-loader shims
-A globally-installed npm CLI needs **no** NVM shim — the lazy-loader block prepends the default
+A globally-installed npm CLI needs **no** NVM shim — `zshenv` prepends the highest installed
 node version's `bin` dir to `PATH` at startup, and `#!/usr/bin/env node` shebangs resolve through
 it, so the CLI works in a fresh shell with nvm unloaded. Only add a shim for a global installed
-under a node version other than the highest installed one — the prepend resolves
-`sort -V | tail -1`, NOT nvm's `alias/default`, and the two can diverge.
+under a node version other than the highest installed one — the prepend picks the newest
+version with the numeric zsh glob `(N/n)`, NOT nvm's `alias/default`, and the two can diverge.
 Current shims: `nvm node npm npx` (nvm's own commands).
 (`claude` needs no shim — it is not an npm global; `helpers/install_claude_code.sh`
 installs it via Anthropic's native installer to `~/.local/bin/claude`, which `zshenv`

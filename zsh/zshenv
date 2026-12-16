@@ -169,9 +169,14 @@ export PYENV_VIRTUALENV_DISABLE_PROMPT=1
 export PYENV_ROOT="$HOME/.pyenv"
 export PATH="$PYENV_ROOT/bin:$PATH"
 
-# Agent shells skip the pyenv lazy loader. Use existing shims directly.
-if [ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ] && [ -x "$PYENV_ROOT/shims/python" ]; then
-  export PATH="$PYENV_ROOT/shims:$PATH"
+# Agent shells skip the pyenv lazy loader. Keep an active virtual environment
+# first, or use existing pyenv shims directly.
+if [ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ]; then
+  if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
+    export PATH="$VIRTUAL_ENV/bin:$PATH"
+  elif [ -x "$PYENV_ROOT/shims/python" ]; then
+    export PATH="$PYENV_ROOT/shims:$PATH"
+  fi
 fi
 # Claude Code can replay its launcher's PATH over the shell's startup PATH.
 # Make Homebrew's unversioned python available there as a last resort too.
