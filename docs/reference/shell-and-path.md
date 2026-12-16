@@ -91,14 +91,15 @@ shell's `path_helper` cannot undo the PATH order without loading that setup.
   [Codex startup source](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/shell-command/src/startup.rs)
 
 `zshenv` puts the newest installed NVM version's binaries on PATH without
-sourcing `nvm.sh`. Agent shells use an active virtual environment's `bin`
-directory first, or installed pyenv shims when no usable environment is
-active. The Homebrew Python directory is a PATH fallback on Macs with that
-formula installed. Desk installs do not link a managed `$ZDOTDIR/.zprofile`
-(only the server profile does, VIL-315), so they do not restore the
-repository's PATH order for non-interactive login shells; an existing
-third-party profile, such as OrbStack's regular file on desk Macs, remains
-effective.
+sourcing `nvm.sh`. Marked agent shells put an active virtual environment's
+`bin` directory first, or use installed pyenv shims when no usable environment
+is active; marker-free shells, including Codex's capture shell, keep their
+inherited PATH. The Homebrew Python directory is a PATH fallback on Macs with
+that formula installed. Desk installs do not link a managed
+`$ZDOTDIR/.zprofile` (only the server profile does, VIL-315), so they do not
+restore the repository's PATH order for non-interactive login shells; an
+existing third-party profile, such as OrbStack's regular file on desk Macs,
+remains effective.
 
 The `eza` hang reproduced on 2026-12-15 with eza 0.23.5 and 10,000 files in a
 temporary Git worktree. With no file arguments and an open Unix socket as
@@ -194,9 +195,10 @@ shows which setting is in effect (code.claude.com/docs/en/setup, read 2026-10-10
 **`zshenv`'s order only holds because `zshrc` re-applies it.** Two things run between them and
 undo it: `brew shellenv` (Homebrew 7 prepends `/opt/homebrew/bin` with a plain `export PATH=`;
 the old `grep -v path_helper` filter caught nothing once that changed) and, in login shells, the
-`path_helper` in macOS's `/etc/zprofile`. So `zshrc` re-sources `zshenv` right after `brew
-shellenv`, and again for a marked interactive shell before the guard returns;
-`zsh/zprofile.server` does the same on hal (shellenv first, then the re-source), so
+`path_helper` in macOS's `/etc/zprofile`. Ordinary interactive shells re-source `zshenv` right
+after `brew shellenv`; marked interactive agent shells re-source it directly in the guard branch
+and return before `brew shellenv`, aliases and prompt setup, keeping the launcher's Homebrew
+environment. `zsh/zprofile.server` does the same on hal (shellenv first, then the re-source), so
 the order holds in hal's non-interactive login shells too. Don't remove these lines to save a fork.
 When it broke (found 2026-10-08), a hand-installed `claude-code@latest` cask won every nested shell
 (tmux, the agent's Bash), so `claude update` reported "managed by Homebrew" while the

@@ -209,12 +209,6 @@ if command -v atuin >/dev/null 2>&1; then
   bindkey -M viins '^r' atuin-search-viins 2>/dev/null
 fi
 
-# Perl local lib configuration
-export PERL5LIB="${HOME}/perl5/lib/perl5${PERL5LIB:+:${PERL5LIB}}"
-export PERL_LOCAL_LIB_ROOT="${HOME}/perl5${PERL_LOCAL_LIB_ROOT:+:${PERL_LOCAL_LIB_ROOT}}"
-export PERL_MB_OPT="--install_base \"${HOME}/perl5\""
-export PERL_MM_OPT="INSTALL_BASE=${HOME}/perl5"
-
 # Tmux session restoration (only outside tmux, only in iTerm2)
 if [[ -z "$TMUX" && "$TERM_PROGRAM" == "iTerm.app" ]]; then
   tmux ls >/dev/null 2>&1 || (tmux start-server && tmux new -s dummy -d && sleep 1 && tmux kill-session -t dummy)
@@ -222,15 +216,11 @@ fi
 
 [[ "$TERM_PROGRAM" == "kiro" ]] && . "$(kiro --locate-shell-integration-path zsh)"
 
-# Added by Antigravity (optional)
-[[ -d "$HOME/.antigravity/antigravity/bin" ]] && export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
-
 # OpenClaw Completion (optional)
 [[ -f "$HOME/.openclaw/completions/openclaw.zsh" ]] && source "$HOME/.openclaw/completions/openclaw.zsh"
 
 # bun completions
 [ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 
-# Google Cloud SDK (optional)
-[[ -f "$HOME/.google-cloud-sdk/path.zsh.inc" ]] && source "$HOME/.google-cloud-sdk/path.zsh.inc"
+# Google Cloud SDK completion (path.zsh.inc is in zshenv for agent shells)
 [[ -f "$HOME/.google-cloud-sdk/completion.zsh.inc" ]] && source "$HOME/.google-cloud-sdk/completion.zsh.inc"

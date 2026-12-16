@@ -166,7 +166,7 @@ machine-specific line goes in `~/env.sh` instead (e.g. iTerm2 shell integration 
 Add it to `npm/npm-requirements.txt` (registry-installable packages only — an `npm link`ed
 local package like `browse-gateway`/`obscura` cannot be installed from that manifest). If it
 was installed under the **highest installed** node version — the usual case — it is already on
-`PATH` in a fresh shell via the lazy-loader's node-bin prepend and needs no shim. See the
+`PATH` in a fresh shell via `zshenv`'s node-bin prepend and needs no shim. See the
 shim section below for the exception.
 
 ### Add an Oh My Zsh plugin
