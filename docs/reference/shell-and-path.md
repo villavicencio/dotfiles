@@ -89,10 +89,8 @@ lazy wrappers, prompt hooks and directory-navigation integrations.
 `zshenv` puts the newest installed NVM version's binaries on PATH without
 sourcing `nvm.sh`. Agent shells can use installed pyenv shims directly. The
 Homebrew Python directory is a PATH fallback on Macs with that formula
-installed. The desk Mac installer links `zsh/zprofile` to restore PATH after
-macOS's `path_helper` even for login shells that skip interactive setup. On
-an existing desk Mac, deploy that link from the main checkout before testing
-fresh sessions.
+installed. Desk installs leave `$ZDOTDIR/.zprofile` absent (VIL-315), so
+non-interactive login shells still keep `path_helper`'s order.
 
 The `eza` hang reproduced on 2026-12-15 with eza 0.23.5 and 10,000 files in a
 temporary Git worktree. With no file arguments and an open Unix socket as
@@ -194,9 +192,9 @@ the order holds in hal's non-interactive login shells too. Don't remove either l
 When it broke (found 2026-10-08), a hand-installed `claude-code@latest` cask won every nested shell
 (tmux, the agent's Bash), so `claude update` reported "managed by Homebrew" while the
 native install sat behind it. On desk Macs, `dot doctor` now fails when `claude` doesn't resolve
-to `~/.local/bin/claude` or that native install is missing. Non-interactive
-desk login shells (`zsh -l -c`) get the restored order through the `zprofile`
-link (VIL-315). Write-up:
+to `~/.local/bin/claude` or that native install is missing. Not covered: desk non-interactive
+login shells (`zsh -l -c`) never read `zshrc`, so they keep
+`path_helper`'s order (VIL-315). Write-up:
 `docs/solutions/runtime-errors/brew-shellenv-path-prepend-shadows-native-claude-2026-10-08.md`.
 
 ## OMZ plugin sync
