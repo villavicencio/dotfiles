@@ -1,4 +1,15 @@
-
+# Claude Code can capture this file from an interactive shell. Codex also
+# snapshots login-shell state. Keep aliases, prompt hooks and lazy wrappers
+# out of agent startup even if the harness uses an interactive shell.
+if [[ ! -o interactive ]]; then
+  return 0
+fi
+if [[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ]]; then
+  # A login agent shell runs path_helper after zshenv; restore its PATH order
+  # without loading any of the interactive setup below.
+  [[ -f "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"
+  return 0
+fi
 
 # Completion System Configuration
 zstyle ':completion:*' completer _expand _complete _ignored _approximate
@@ -138,18 +149,8 @@ fi
 
 # Lazy load NVM. NVM_DIR is exported once in zshenv ($XDG_CONFIG_HOME/nvm).
 if [[ -s "$NVM_DIR/nvm.sh" ]]; then
-  # Add default node to PATH without sourcing nvm.sh (~0ms vs ~200-400ms).
-  # `command ls` bypasses the ls alias (alias.sh) so this never depends on what
-  # ls is aliased to; `sort -V` version-sorts so the highest semver wins even
-  # when majors mix single/double digits (plain lexicographic `tail -1` would
-  # pick v9 over v20). GNU sort is on PATH via zshenv's coreutils gnubin; on
-  # Linux `sort -V` is native.
-  DEFAULT_NODE_PATH="$(command ls -d "$NVM_DIR/versions/node"/v* 2>/dev/null | sort -V | tail -1)/bin"
-  [[ -d "$DEFAULT_NODE_PATH" ]] && export PATH="$DEFAULT_NODE_PATH:$PATH"
-  unset DEFAULT_NODE_PATH
-
   # Only nvm's own commands get shims: a global CLI resolves through the PATH prepend
-  # above. Why, and the one exception: docs/reference/shell-and-path.md.
+  # in zshenv. Why, and the one exception: docs/reference/shell-and-path.md.
   _load_nvm() {
     unset -f _load_nvm nvm node npm npx
     source "$NVM_DIR/nvm.sh"
@@ -208,12 +209,6 @@ if command -v atuin >/dev/null 2>&1; then
   bindkey -M viins '^r' atuin-search-viins 2>/dev/null
 fi
 
-# Perl local lib configuration
-export PERL5LIB="${HOME}/perl5/lib/perl5${PERL5LIB:+:${PERL5LIB}}"
-export PERL_LOCAL_LIB_ROOT="${HOME}/perl5${PERL_LOCAL_LIB_ROOT:+:${PERL_LOCAL_LIB_ROOT}}"
-export PERL_MB_OPT="--install_base \"${HOME}/perl5\""
-export PERL_MM_OPT="INSTALL_BASE=${HOME}/perl5"
-
 # Tmux session restoration (only outside tmux, only in iTerm2)
 if [[ -z "$TMUX" && "$TERM_PROGRAM" == "iTerm.app" ]]; then
   tmux ls >/dev/null 2>&1 || (tmux start-server && tmux new -s dummy -d && sleep 1 && tmux kill-session -t dummy)
@@ -221,15 +216,11 @@ fi
 
 [[ "$TERM_PROGRAM" == "kiro" ]] && . "$(kiro --locate-shell-integration-path zsh)"
 
-# Added by Antigravity (optional)
-[[ -d "$HOME/.antigravity/antigravity/bin" ]] && export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
-
 # OpenClaw Completion (optional)
 [[ -f "$HOME/.openclaw/completions/openclaw.zsh" ]] && source "$HOME/.openclaw/completions/openclaw.zsh"
 
 # bun completions
 [ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 
-# Google Cloud SDK (optional)
-[[ -f "$HOME/.google-cloud-sdk/path.zsh.inc" ]] && source "$HOME/.google-cloud-sdk/path.zsh.inc"
+# Google Cloud SDK completion (path.zsh.inc is in zshenv for agent shells)
 [[ -f "$HOME/.google-cloud-sdk/completion.zsh.inc" ]] && source "$HOME/.google-cloud-sdk/completion.zsh.inc"

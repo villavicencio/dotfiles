@@ -1,6 +1,6 @@
 import subprocess, time, os
 budget = 300
-env = dict(os.environ); env["TERM_PROGRAM"]="x"; env["TMUX"]=""
+env = dict(os.environ); env.pop("CLAUDECODE", None); env.pop("CODEX_THREAD_ID", None); env["TERM_PROGRAM"]="x"; env["TMUX"]=""
 ts=[]
 for _ in range(10):
     t=time.perf_counter()

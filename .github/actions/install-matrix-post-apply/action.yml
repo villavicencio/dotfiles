@@ -79,6 +79,205 @@ runs:
           exit 1
         fi
 
+    - name: R11 assertion (agent shells skip interactive conveniences, marker-free keeps them)
+      # Exercises the zshrc guard after install: marker-free interactive zsh
+      # still loads aliases and lazy wrappers; each agent marker (interactive,
+      # interactive login, explicit non-interactive source and marker-free
+      # login capture) skips them and resolves the runtime executables. A
+      # marked login shell must restore the GNU coreutils PATH order after
+      # path_helper, while a marker-free non-interactive login keeps the
+      # documented desk exception. Controlled fake homes verify VM/shim order.
+      shell: bash
+      run: |
+        set -eo pipefail
+        work="$(mktemp -d)"
+        trap 'rm -rf "$work"' EXIT
+        out_file="$work/out"; err_file="$work/err"
+
+        probe='print -r -- "ls=$(whence -w ls)"; for key in nvm python node npm npx pip; do print -r -- "${key}=$(whence -w "$key" 2>&1 || true)"; done; print -r -- "node_path=$(whence -p node 2>/dev/null || true)"; print -r -- "npm_path=$(whence -p npm 2>/dev/null || true)"; print -r -- "npx_path=$(whence -p npx 2>/dev/null || true)"; print -r -- "python_path=$(whence -p python 2>/dev/null || true)"; print -r -- "date_path=$(whence -p date 2>/dev/null || true)"'
+
+        run_shell() { # <0|1 interactive> <none|CLAUDECODE|CODEX_THREAD_ID> [login] [explicit source]
+          local interactive="$1" marker="$2" login="${3:-0}" explicit="${4:-0}"
+          local flags=() env_args=() script rc
+          [ "$interactive" = 1 ] && flags+=(-i)
+          [ "$login" = 1 ] && flags+=(-l)
+          env_args=(env -u CLAUDECODE -u CODEX_THREAD_ID TERM_PROGRAM=x TMUX=)
+          case "$marker" in
+            CLAUDECODE) env_args+=(CLAUDECODE=1) ;;
+            CODEX_THREAD_ID) env_args+=(CODEX_THREAD_ID=ci) ;;
+          esac
+          if [ "$interactive" = 0 ]; then
+            explicit=1
+          fi
+          script="$probe"
+          if [ "$explicit" = 1 ]; then
+            script='source "${ZDOTDIR:-$HOME/.config/zsh}/.zshrc" || exit $?; '"$probe"
+          fi
+          rc=0
+          "${env_args[@]}" zsh "${flags[@]}" -c "$script" >"$out_file" 2>"$err_file" || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            cat "$err_file" >&2
+            fail "agent-shell probe exited $rc"
+          fi
+          if [ -s "$err_file" ]; then
+            cat "$err_file" >&2
+            fail "agent-shell probe wrote to stderr"
+          fi
+          tr '\007' '\n' < "$out_file"
+        }
+        field() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -1; }
+        fail() { echo "::error::$*" >&2; exit 1; }
+        no_wrappers() { # <label> <output>
+          [ "$(field "$2" ls)" = "ls: command" ] || fail "$1: ls is still an alias: $(field "$2" ls)"
+          for key in nvm python node npm npx pip; do
+            case "$(field "$2" "$key")" in
+              *function*|*alias*) fail "$1: $key wrapper is still defined: $(field "$2" "$key")";;
+            esac
+          done
+        }
+        same_runtime() { # <label> <agent output> <base output>
+          local bin base_bin python
+          for key in node npm npx; do
+            bin="$(field "$2" "${key}_path")"
+            base_bin="$(field "$3" "${key}_path")"
+            if [ -n "$base_bin" ]; then
+              [ "$bin" = "$base_bin" ] || fail "$1: $key resolves to [$bin], marker-free shell resolves [$base_bin]"
+            fi
+          done
+          python="$(field "$2" python_path)"
+          if [ -n "$(field "$3" python_path)" ]; then
+            [ -n "$python" ] && [ -x "$python" ] || fail "$1: python executable [$python] is missing"
+          fi
+        }
+
+        # Independent desk-macOS expectations, not values read from the shell under test.
+        is_desk_macos=0
+        nvm_bin=""
+        if [ "$(uname)" = Darwin ] && [ "${DOTFILES_PROFILE:-desk}" != server ]; then
+          is_desk_macos=1
+          pinned_version="$(sed -n 's/^export NODE_VERSION=//p' zsh/zshenv | head -1)"
+          [ -n "$pinned_version" ] || fail "could not read NODE_VERSION from zsh/zshenv"
+          [ -x "$HOME/.config/nvm/versions/node/v$pinned_version/bin/node" ] \
+            || fail "pinned NVM node v$pinned_version is missing"
+          nvm_node="$(python3 - <<'PY'
+        import glob, os
+        paths = [p for p in glob.glob(os.path.expanduser("~/.config/nvm/versions/node/v*/bin/node")) if os.access(p, os.X_OK)]
+        def ver(p):
+            name = os.path.basename(os.path.dirname(os.path.dirname(p)))[1:]
+            return tuple(int(x) for x in name.split(".") if x.isdigit())
+        print(max(paths, key=ver) if paths else "")
+        PY
+          )"
+          [ -n "$nvm_node" ] || fail "no installed NVM node found"
+          nvm_bin="$(dirname "$nvm_node")"
+          for b in node npm npx; do
+            [ -x "$nvm_bin/$b" ] || fail "expected NVM $b is missing: $nvm_bin/$b"
+          done
+        fi
+
+        date_expected=""
+        if command -v brew >/dev/null 2>&1; then
+          brew_prefix="$(brew --prefix)"
+          if [ -x "$brew_prefix/opt/coreutils/libexec/gnubin/date" ]; then
+            date_expected="$brew_prefix/opt/coreutils/libexec/gnubin/date"
+          fi
+        fi
+        if [ "$(uname)" = Darwin ]; then
+          [ -n "$date_expected" ] || fail "Homebrew coreutils gnubin date missing; cannot assert GNU date in login shells"
+        fi
+
+        check_agent_shell() { # <label> <output>
+          no_wrappers "$1" "$2"
+          if [ "$is_desk_macos" = 1 ]; then
+            for b in node npm npx; do
+              [ "$(field "$2" "${b}_path")" = "$nvm_bin/$b" ] \
+                || fail "$1: $b resolves to [$(field "$2" "${b}_path")], expected [$nvm_bin/$b]"
+            done
+          else
+            same_runtime "$1" "$2" "$base"
+          fi
+          python="$(field "$2" python_path)"
+          if [ -n "$(field "$base" python_path)" ]; then
+            [ -n "$python" ] && [ -x "$python" ] || fail "$1: python executable [$python] is missing"
+          fi
+        }
+
+        base="$(run_shell 1 none)"
+        if [ "$(field "$base" ls)" != "ls: alias" ]; then
+          fail "marker-free interactive zsh lost its ls alias: $(field "$base" ls)"
+        fi
+        if [ "$is_desk_macos" = 1 ] && [ "$(field "$base" nvm)" != "nvm: function" ]; then
+          fail "marker-free desk interactive zsh lost its nvm lazy wrapper: $(field "$base" nvm)"
+        fi
+        echo "ok: marker-free interactive zsh keeps ls alias and nvm=[$(field "$base" nvm)]"
+
+        for marker in CLAUDECODE CODEX_THREAD_ID; do
+          out="$(run_shell 1 "$marker")"
+          check_agent_shell "interactive $marker" "$out"
+
+          out="$(run_shell 0 "$marker")"
+          check_agent_shell "sourced non-interactive $marker" "$out"
+
+          out="$(run_shell 1 "$marker" 1)"
+          check_agent_shell "login interactive $marker" "$out"
+          if [ -n "$date_expected" ]; then
+            [ "$(field "$out" date_path)" = "$date_expected" ] \
+              || fail "login interactive $marker: date resolves to [$(field "$out" date_path)], expected [$date_expected]"
+          fi
+        done
+
+        out="$(run_shell 0 none 1)"
+        no_wrappers "marker-free non-interactive login" "$out"
+        for key in node npm npx python; do
+          if [ -n "$(field "$base" "${key}_path")" ]; then
+            bin="$(field "$out" "${key}_path")"
+            [ -n "$bin" ] && [ -x "$bin" ] || fail "marker-free non-interactive login: $key executable [$bin] is missing"
+          fi
+        done
+        if [ "$is_desk_macos" = 1 ]; then
+          if [ -n "$date_expected" ]; then
+            [ "$(field "$out" date_path)" != "$date_expected" ] \
+              || fail "marker-free desk login unexpectedly restored GNU date after path_helper"
+            [ -x "$(field "$out" date_path)" ] || fail "marker-free desk login date path is missing: [$(field "$out" date_path)]"
+          fi
+        else
+          same_runtime "marker-free non-interactive login" "$out" "$base"
+          if [ -n "$date_expected" ]; then
+            [ "$(field "$out" date_path)" = "$date_expected" ] \
+              || fail "marker-free non-interactive login: date resolves to [$(field "$out" date_path)], expected [$date_expected]"
+          fi
+        fi
+        out="$(run_shell 0 none)"
+        no_wrappers "sourced non-interactive marker-free" "$out"
+        same_runtime "sourced non-interactive marker-free" "$out" "$base"
+        if [ -n "$date_expected" ]; then
+          [ "$(field "$out" date_path)" = "$date_expected" ] \
+            || fail "sourced non-interactive marker-free: date resolves to [$(field "$out" date_path)], expected [$date_expected]"
+        fi
+        echo "ok: agent shells skip aliases and wrappers for both markers"
+
+        # Controlled Python resolution: active venv first, pyenv shims fallback.
+        ph="$work/home"
+        mkdir -p "$ph/.config/zsh" "$ph/.pyenv/shims" "$ph/venv/bin"
+        ln -s "$PWD/zsh/zshenv" "$ph/.config/zsh/.zshenv"
+        ln -s "$PWD/zsh/zshrc" "$ph/.config/zsh/.zshrc"
+        for f in python pip; do
+          printf '#!/bin/sh\necho pyenv-%s\n' "$f" > "$ph/.pyenv/shims/$f"
+          printf '#!/bin/sh\necho venv-%s\n' "$f" > "$ph/venv/bin/$f"
+          chmod +x "$ph/.pyenv/shims/$f" "$ph/venv/bin/$f"
+        done
+        zsh_bin="$(command -v zsh)"
+        probe_home() { # <env assignments...>
+          env -i HOME="$ph" ZDOTDIR="$ph/.config/zsh" PATH="/usr/bin:/bin:/usr/sbin:/sbin" TERM_PROGRAM=x "$@" "$zsh_bin" -c 'print -r -- "python=$(command -v python)"; print -r -- "pip=$(command -v pip)"; python; pip'
+        }
+        out="$(probe_home CLAUDECODE=1)"
+        [ "$(field "$out" python)" = "$ph/.pyenv/shims/python" ] || fail "agent shell did not fall back to pyenv python: [$(field "$out" python)]"
+        [ "$(field "$out" pip)" = "$ph/.pyenv/shims/pip" ] || fail "agent shell did not fall back to pyenv pip: [$(field "$out" pip)]"
+        out="$(probe_home CLAUDECODE=1 VIRTUAL_ENV="$ph/venv")"
+        [ "$(field "$out" python)" = "$ph/venv/bin/python" ] || fail "agent shell did not keep active venv python: [$(field "$out" python)]"
+        [ "$(field "$out" pip)" = "$ph/venv/bin/pip" ] || fail "agent shell did not keep active venv pip: [$(field "$out" pip)]"
+        echo "ok: agent shell Python prefers active venv and falls back to pyenv shims"
+
     - name: R5 assertion (all OMZ custom plugins fully installed)
       # Guards BOOT-01 directly: helpers/install_omz.sh must install every
       # OMZ custom plugin as a real git checkout. The bash-3.2 associative-

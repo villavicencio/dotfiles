@@ -31,7 +31,7 @@ Each line is a rule; the file in parentheses has the why, the history and the ex
 
 **Paths and shell** (`docs/reference/shell-and-path.md`)
 - Homebrew paths use `$BREW_PREFIX`, never `/opt/homebrew` or `/usr/local`; never `$HOMEBREW_BREW_FILE`. Home paths use `$HOME` or `~`. A literal home path (`/Users/` plus a name) or a hostname in any tracked file except `docs/**` and `HANDOFF.md` fails CI's R3 check on every Unix leg. Write `/Users/<account>/`.
-- Agent shells get GNU coreutils first on PATH (`date -j` fails; use `date -u -d …` or `/bin/date`), but `sed` stays BSD (`sed -i ''`, or `gsed -i`).
+- Agent shells get GNU coreutils first on PATH (`date -j` fails; use `date -u -d …` or `/bin/date`), except non-interactive desk login shells (`zsh -l -c`), which keep `path_helper`'s order; `sed` stays BSD (`sed -i ''`, or `gsed -i`).
 - Machine-local values go in untracked files: `~/env.sh` (shell, sourced last), `~/.gitconfig.local` (git identity), `~/.ssh/config` (host aliases), `~/env.ps1` (Windows).
 - After any third-party installer that edits shell config, `git diff` and fix hardcoded paths. `~/.config/zsh/.zshrc` is a link into this repo, so a machine-specific line goes to `~/env.sh`.
 - Lazy loaders follow the `_load_X` pattern (copy an existing one; `command <tool>` after loading). `zsh -i -c exit` stays under 300 ms. A global npm CLI needs no nvm shim.

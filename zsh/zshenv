@@ -143,6 +143,18 @@ export NVM_DIR=$XDG_CONFIG_HOME/nvm
 # Node version — update when upgrading via nvm
 export NODE_VERSION=24.13.0
 
+# Zsh's numeric glob ordering picks the newest installed Node without running
+# nvm.sh. Do this for agent commands as well as interactive terminals.
+if [ -n "${ZSH_VERSION:-}" ] && [ -s "$NVM_DIR/nvm.sh" ]; then
+  eval '
+    _nvm_node_dirs=("$NVM_DIR"/versions/node/v*/bin(N/n))
+    if (( ${#_nvm_node_dirs} )); then
+      export PATH="${_nvm_node_dirs[-1]}:$PATH"
+    fi
+    unset _nvm_node_dirs
+  '
+fi
+
 export NODE_REPL_HISTORY_FILE="$HOME/.node_history"
 
 # Allow 32³ entries; the default is 1000.
@@ -156,6 +168,21 @@ export PYENV_VIRTUALENV_DISABLE_PROMPT=1
 
 export PYENV_ROOT="$HOME/.pyenv"
 export PATH="$PYENV_ROOT/bin:$PATH"
+
+# Agent shells skip the pyenv lazy loader. Keep an active virtual environment
+# first, or use existing pyenv shims directly.
+if [ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ]; then
+  if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
+    export PATH="$VIRTUAL_ENV/bin:$PATH"
+  elif [ -x "$PYENV_ROOT/shims/python" ]; then
+    export PATH="$PYENV_ROOT/shims:$PATH"
+  fi
+fi
+# Claude Code can replay its launcher's PATH over the shell's startup PATH.
+# Make Homebrew's unversioned python available there as a last resort too.
+if [ -x "$BREW_PREFIX/opt/python3/libexec/bin/python" ]; then
+  export PATH="$PATH:$BREW_PREFIX/opt/python3/libexec/bin"
+fi
 
 # ======================================
 #            AWS CONFIG
@@ -176,3 +203,29 @@ export STARSHIP_CONFIG=$DOTFILES/starship/starship.toml
 # ======================================
 
 export TMUX_PLUGIN_MANAGER_PATH=$XDG_CONFIG_HOME/tmux/plugins/
+
+# ======================================
+#      PERL & OPTIONAL TOOL PATHS
+# ======================================
+
+# Perl local lib configuration
+case ":${PERL5LIB:-}:" in
+  *":${HOME}/perl5/lib/perl5:"*) ;;
+  *) export PERL5LIB="${HOME}/perl5/lib/perl5${PERL5LIB:+:${PERL5LIB}}" ;;
+esac
+case ":${PERL_LOCAL_LIB_ROOT:-}:" in
+  *":${HOME}/perl5:"*) ;;
+  *) export PERL_LOCAL_LIB_ROOT="${HOME}/perl5${PERL_LOCAL_LIB_ROOT:+:${PERL_LOCAL_LIB_ROOT}}" ;;
+esac
+export PERL_MB_OPT="--install_base \"${HOME}/perl5\""
+export PERL_MM_OPT="INSTALL_BASE=${HOME}/perl5"
+
+# Added by Antigravity (optional)
+if [ -d "$HOME/.antigravity/antigravity/bin" ]; then
+  export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
+fi
+
+# Google Cloud SDK (optional); path.zsh.inc is zsh-only, completion stays in zshrc.
+if [ -n "${ZSH_VERSION:-}" ] && [ -f "$HOME/.google-cloud-sdk/path.zsh.inc" ]; then
+  . "$HOME/.google-cloud-sdk/path.zsh.inc"
+fi
