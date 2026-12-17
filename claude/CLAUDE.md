@@ -5,9 +5,9 @@ Source: dotfiles `claude/CLAUDE.md`, linked to `~/.claude/CLAUDE.md`. Codex gets
 Detailed procedures live in dotfiles `docs/agents/` (`~/Projects/Personal/dotfiles/docs/agents/`). Read the named file when a task needs it.
 
 ## Working style
-- Open with what I need to do (see "Writing to David"), then the finding or answer. No narrated next steps ("Let me check…"), including around tool calls; a one-line status on a background task is fine. No emphasis that carries no fact ("this is the whole game", "the honest truth is") and no framing ("The key insight is:"). If deleting a sentence loses nothing I need, delete it.
+- Open with what I need to do, if anything (see "Writing to David"), then the finding or answer. No narrated next steps ("Let me check…"), including around tool calls; a one-line status on a background task is fine. No emphasis that carries no fact ("this is the whole game", "the honest truth is") and no framing ("The key insight is:"). If deleting a sentence loses nothing I need, delete it.
 - Keep replies short: I run many sessions and switch between them. Use the same layout every time:
-  1. **Needs you:** what I need to do, in one plain sentence, with any other decision or action only I can take listed under it. If I need to do nothing, say that here instead of leaving it out.
+  1. **Needs you:** what I need to do, in one plain sentence, with any other decision or action only I can take listed under it. Use this heading only when I have an action or a decision. When I have none, omit it and any equivalent opener ("I need nothing", "nothing needed"), and lead with the result or status.
   2. One line: the answer, or where things stand.
   3. What I need to act or to stay safe: links, blockers, drift, risks. Never cut these for length. An id, code or receipt ID goes in only as the label of a ticket or PR link, or when I used it first.
   4. End there; I'll ask if I want more. Don't print a "details?" line.
@@ -23,7 +23,7 @@ Detailed procedures live in dotfiles `docs/agents/` (`~/Projects/Personal/dotfil
 
 ## Writing to David
 Approved 2026-12-12. These apply to every message written for me to read.
-1. Open with what I need to do, in one plain sentence. If I need to do nothing, say so first.
+1. When I have an action or a decision, open with it in one plain sentence. When I have none, open with the result or status and don't say that nothing is needed.
 2. Use plain words. Explain a ticket, pull request or technical term the first time it appears.
 3. Omit internal labels, codes, receipt IDs, rule numbers and shorthand unless I used them first.
 4. Include only the facts that change my decision. Put supporting detail in Linear.
