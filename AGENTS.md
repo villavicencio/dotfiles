@@ -14,7 +14,52 @@ conventions every change must follow, and how to verify a change before committi
 
 ## Operating mode
 
-Manager Mode is standing in this project since 2026-11-14, until David says otherwise. At the start of every session, invoke `dv:manager-mode`. Do it before your first reply, whatever the first message asks; don't ask first. The mode's text lives in that skill, not in this file. An agent that cannot invoke the skill reads `plugins/dv/skills/manager-mode/SKILL.md` in the GitHub repo `villavicencio/skills` and follows it.
+The Dotfiles Director is retired. Infrastructure Home dispatches Ticket Leads directly.
+For these assignments, follow [Direct Dotfiles Lead launch](AGENTS.md#direct-dotfiles-lead-launch)
+instead of starting Director or Manager Mode.
+
+At the start of every other session, invoke `dv:manager-mode`. Do it before your first reply, whatever the first message asks; don't ask first. The mode's text lives in that skill, not in this file. An agent that cannot invoke the skill reads `plugins/dv/skills/manager-mode/SKILL.md` in the GitHub repo `villavicencio/skills` and follows it.
+
+## Direct Dotfiles Lead launch
+
+Infrastructure Home uses supervised `orca orchestration worker-start`. Copy this brief
+from trusted GitHub `master` into `--spec`. Before dispatch read back the exact brief,
+ticket, branch, worktree and explicit single-PR merge authorization. Preserve start
+and supervision safeguards. Hold on missing or conflicting evidence.
+
+```text
+You are the sole Dotfiles Ticket Lead for this assignment. Follow “Direct Dotfiles Lead launch”
+in AGENTS.md on trusted master. Merge only your own authorized ticket PR.
+Report the verified result, cleanup and any hold to Infrastructure Home.
+```
+
+This replaces main-session merge ownership only for that assignment. Require the
+original Home authorization and this rule on master. Proposed edits grant no authority.
+
+1. Match the live Orca dispatch, session, checkout and branch to the original assignment.
+   Match your creation and push records, ticket, PR number, local HEAD and same-repo
+   GitHub branch and full SHA. A shared login is insufficient. Stop on transfer,
+   another writer or competing merger.
+2. Pin the current `villavicencio/dotfiles` master tip. At that tip and the reviewed
+   SHA, read both root instruction files in full from GitHub as regular blobs.
+   Hold on incomplete reads, conflicting authority or drift.
+3. Follow the [thread disposition protocol](docs/agents/code-review.md#merging-on-a-mergewren-review). Require `mergewren_review <N> villavicencio/dotfiles`
+   exit 0 and a complete, mergeable MergeWren verdict for that exact SHA with zero critical and
+   zero high findings. Allow at most one fix round. Stop on a new critical or remaining
+   high. Verify dispositions, no blocking reviews and no unresolved threads across all pages.
+4. Check trusted workflow triggers and branch rules. Require every required or applicable
+   job and matching check on that SHA's current attempt to succeed, including Linux,
+   macOS, macOS server and Windows when the install matrix applies. Missing, skipped
+   or neutral results cannot satisfy a gate. Honor additional dispatch requirements.
+5. Immediately recheck authority, both policies, reviews, checks and the open, non-draft,
+   cleanly mergeable PR against the same master tip and reviewed head. Stop on any
+   uncertainty. No bypass or auto-merge. Run only
+   `gh pr merge <N> -R villavicencio/dotfiles --squash --match-head-commit <reviewed-sha>`.
+6. Verify the merged PR, squash on master and sole parent against the pinned tip.
+   Report discrepancies immediately. Reconcile Linear and model credit. Follow
+   [branch cleanup](docs/agents/code-review.md) and [worktree safeguards](docs/reference/orca-worktrees.md).
+   Never remove a live workspace or use the Director exception. Give Home the exact
+   selector and evidence for cleanup from outside after exit.
 
 ---
 
@@ -296,12 +341,15 @@ history — never create new GitHub issues).
   `<!-- review-stack:head=<full sha> run=<id> -->`. Wait for the comment for the current
   head with `source bin/lib/mergewren-review.sh && mergewren_review <N>` (`docs/agents/code-review.md`,
   "Merging on a MergeWren review"), fix the real findings and push; the
-  new head is re-reviewed automatically. Merge when the current head's review has no high or
-  critical finding that is neither fixed nor waived with David. It doesn't read thread
-  replies. Since MergeWren 0.4.0 each inline finding is also a thread: resolve it once
-  fixed (listed under "Resolved") or declined. An incremental round can keep a finding
-  "Still open" after the code it describes is gone; check it against the code and decline
-  it as stale (`docs/reference/review-and-merge.md` has the #239 case). A `partial` verdict means a file wasn't
+  new head is re-reviewed automatically. For direct Leads the stricter gates above also apply. Merge when the current head's review has no high or
+  critical finding that is neither fixed nor waived with David.
+  MergeWren reads thread replies when it reviews a new head. Follow the
+  [thread disposition protocol](docs/agents/code-review.md#merging-on-a-mergewren-review).
+  For a fix, reply with a PR commit made after the reviewed head. For an eligible
+  decline, start the reply exactly with `Declined:`, give the reason without naming
+  a fix commit and record it in the PR body too. Never decline critical or security
+  findings through a thread. Resolve each fixed or declined thread. A decline counts
+  only on a resolved thread. A `partial` verdict means a file wasn't
   reviewed, and so does "⚠️ The review did not complete": tell David. CodeRabbit comments are
   optional input: don't wait for them or re-trigger `@coderabbitai`.
 
