@@ -17,7 +17,8 @@ and project folder were removed separately. The notes below are about Atlas and 
   2026-12-17 (VIL-1812). It has its own tmux socket and session, and its own Orca project on
   hal: a placeholder git repo at `~/Projects/hermes` in `david`'s home, holding only a README.
   The console is:
-  - `tmux -L atlas new -A -s atlas 'atlas; exec zsh -il'`, as `david`, with no `sudo`
+  - `tmux -L atlas new -A -s atlas 'hermes -p default; exec zsh -il'`, as `david`, with no
+    `sudo`. The pane runs Hermes directly, so it needs no `atlas` command there.
 
   It calls `_hal_console` (`zsh/functions/hal_console.sh`), which holds how the tab is opened:
   - On a desk Mac, it opens the console in an Orca tab. The tab is in the workspace on the
@@ -29,9 +30,9 @@ and project folder were removed separately. The notes below are about Atlas and 
     icon (`orca repo set` only takes worktree visibility); use the project settings in the
     app. An uploaded icon must be a PNG of at most 256 KB; `pngquant` gets a 512×512 there.
   - On hal as `david`, Hermes's `~/.local/bin/atlas` wrapper normally exists, so the function
-    isn't defined and `atlas` runs Atlas in the current terminal. Without the wrapper,
-    `_hal_console` runs the console in place. Its test is whether a local `hal` account
-    exists, not whether `orca` is on PATH. Orca's tabs on hal put an `orca` CLI there too, and
+    isn't defined and `atlas` runs `hermes -p default` in the current terminal, not in tmux:
+    closing that terminal ends that session. Without the wrapper, `_hal_console` runs the
+    same tmux console in place. Its test is whether a local `hal` account exists, not whether `orca` is on PATH. Orca's tabs on hal put an `orca` CLI there too, and
     that one talks to hal's own Orca server, which has no `hal-svc` environment (#229).
 - **`syd`** is `hermes -p syd --tui "$@"`. It's defined only where `~/.hermes/profiles/syd`
   exists, so hal and the work Mac don't get it. Hermes ignores `--tui` for subcommands, so
