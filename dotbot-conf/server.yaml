@@ -2,7 +2,8 @@
 #
 # The install wrapper runs this IN PLACE OF dotbot-conf/darwin.yaml, after
 # dotbot-conf/base.yaml (run with `--except clean`). It is deliberately small:
-# hal is reached only over SSH as a standard (non-admin) account, and other
+# hal is reached only over SSH, as `david` since VIL-1811 (the standard account `hal`
+# before that), and other
 # things already live there (LaunchAgents, OrbStack, LM Studio, and the
 # ~/.claude / ~/.codex / ~/.local/bin contents copied from another host).
 #

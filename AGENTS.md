@@ -73,7 +73,7 @@ by `install.ps1` (PowerShell, not Dotbot).
 |---|---|---|---|
 | personal | macOS Tahoe | M-series | Primary, source of truth |
 | work | macOS Sequoia | M-series | corporate-managed |
-| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `hal` (see "Server profile (`hal`)") |
+| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `david` (see "Server profile (`hal`)") |
 | gaming-pc | Windows 11 Pro | Ryzen 7 5800X / RTX 3070 | Gaming; `install.ps1` + `windows/` |
 | gaming-pc WSL | Ubuntu 26.04 LTS (WSL 2) | same PC | Linux layer; separate clone inside WSL |
 
@@ -392,9 +392,10 @@ without running it. Details: "System tweaks" in `docs/reference/windows.md`.
 
 ### Server profile (`hal`)
 
-`DOTFILES_PROFILE=server ./install` sets up `hal`, the headless Mac mini. It runs as the
-standard account `hal` (no sudo; it owns Homebrew at `/opt/homebrew`), and `--dry-run`
-previews it. In short:
+`DOTFILES_PROFILE=server ./install` sets up `hal`, the headless Mac mini. It runs as
+`david`, which owns Homebrew at `/opt/homebrew` and runs hal's services since VIL-1811
+(2026-12-17); the old `hal` account keeps only disabled rollback copies until VIL-1815.
+`--dry-run` previews it. In short:
 - `base.yaml` runs with `--except clean`, then `server.yaml` runs in place of `darwin.yaml`.
 - Packages come from `brew/Brewfile.server` (formulae plus allowlisted casks (vercel, 1password-cli and raycast)), with
   no upgrades and no Homebrew bootstrap.

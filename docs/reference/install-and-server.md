@@ -22,8 +22,9 @@ On Windows, `install.ps1` replaces all of the above — see `docs/reference/wind
 ## Server profile (`hal`)
 
 `DOTFILES_PROFILE=server ./install` sets up `hal`, a headless Mac mini (macOS 27, Apple
-Silicon) reached only over SSH. It runs as the standard account `hal`, which has no sudo and
-owns Homebrew at `/opt/homebrew`. An unset profile or `desk` is the normal install. Any other
+Silicon) reached only over SSH. It runs as `david`, which owns Homebrew at `/opt/homebrew`
+and runs hal's services ("Services under `david`", below). Until VIL-1811 (2026-12-17) it ran
+as the standard account `hal`, which has no sudo. An unset profile or `desk` is the normal install. Any other
 value fails before Dotbot runs, and so does `server` on anything but macOS.
 `DOTFILES_PROFILE=server ./install --dry-run` previews it.
 
@@ -98,6 +99,27 @@ Verify with `ci/server-profile-checks.sh static` locally. CI's `macos-server` jo
 profile in a simulated hal home and checks the pre-existing files, the shell chain, git, and
 that no LaunchAgent was added. It also checks that a second run changes nothing.
 
+### Services under `david` (VIL-1811)
+
+Moved from `hal` on 2026-12-17 between 15:52 and 15:57 PT. Each runs as a LaunchAgent in
+`david`'s desktop session, so it starts only once `david` is logged in; auto-login for `david`
+and a reboot test are VIL-1814. `hal`'s copies are disabled (`launchctl disable gui/<hal uid>/…`)
+with their plists, data and sign-ins left in place for rollback until VIL-1815.
+
+| Service | Under `david` | Data and sign-ins | `hal`'s rollback copy |
+|---|---|---|---|
+| MergeWren watcher and console | `com.mergewren.watch` (`watch --send`) and `com.mergewren.console` (127.0.0.1:9130, the tailnet-only Tailscale route on 8444) from `~/Projects/review-stack` | `var/` copied with the watcher idle; `main` fast-forwarded from `hal`'s clone, which can sit ahead of GitHub by the watcher's ledger commits; `CODEX_HOME=~/.codex-mergewren` and `~/.codex-local-review`, each a fresh Codex sign-in; `gh`; pinned `gitleaks`, `shellcheck`, `actionlint` and `ocr` in `~/.local/bin` | Both labels disabled; `/Users/hal/Projects/review-stack` and its `var/` untouched |
+| LM Studio | `dev.hal.lmstudio`, rendered from `server/dev.hal.lmstudio.plist.in`, running `~/bin/lms-up.sh` (`*:1234`) | `~/.lmstudio` copied from `hal` with its `/Users/hal` paths rewritten (settings, indexes and two backend venvs); models stay in `/Users/Shared/models` (group `hal-ai`); API tokens unchanged | Label disabled, daemon down |
+| OrbStack and Obscura | OrbStack started headless (`orbctl start`); `dev.hal.container-watchdog` restarts it; container `browse-gateway-http` on 127.0.0.1:8080, created by browse-gateway's `scripts/deploy/launch-http.sh` with `~/browse-gateway-deploy.env` | Same image id, loaded from `hal`'s OrbStack; `~/vault` and `~/.hermes/.openclaw-shim/{.browse-gateway-env,consumers.json}` copied owner-only, with the vault path line rewritten | Container stopped, not removed; `hal`'s OrbStack still runs |
+| Homebrew | `/opt/homebrew` owned by `david:staff` | — | `sudo chown -R hal /opt/homebrew` |
+
+**Rollback**, per service, from `david`'s shell: `launchctl bootout gui/$(id -u)/<label>`, then as
+`hal` (`ssh hal-as-hal`) `launchctl enable gui/$(id -u)/<label>` and
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`. For MergeWren, first copy
+the ledger commits and `var/` written under `david` back; for Obscura, stop `david`'s container,
+`docker start browse-gateway-http` in `hal`'s OrbStack, and copy back any vault entries written
+meanwhile.
+
 ### LM Studio start-up files on hal (VIL-1065)
 
 Three files decide which LM Studio models hal keeps in memory. They run from outside this
@@ -106,7 +128,7 @@ holds a copy of each (the plists as they ran on 2026-12-13; the script as change
 
 | Tracked file | Live path on hal | Notes |
 |---|---|---|
-| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `hal`) | The tracked copy is what hal should run. It uses `$HOME`. |
+| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `david`; `hal` before VIL-1811) | The tracked copy is what hal should run. It uses `$HOME`. |
 | `server/dev.hal.lmstudio.plist.in` | `/Users/<account>/Library/LaunchAgents/dev.hal.lmstudio.plist` | Template: `@HOME@` and `@BREW_PREFIX@` stand for the home directory and Homebrew prefix. |
 | `server/dev.hal.wired-limit.plist` | `/Library/LaunchDaemons/dev.hal.wired-limit.plist` | Byte for byte. It has no path to fill in. |
 
@@ -116,7 +138,7 @@ loads nothing, and `DOTFILES_DRY_RUN=1` stops `--out` writing. It exits non-zero
 argument or a failed write; `--help` lists the rules.
 
 To compare a tracked file with hal's live one, render it and `cmp` the result against the
-live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/<account>` (account `hal`) and
+live file. Rendered with `HOME=/Users/<account>` (account `david`, or `hal` for its disabled copy) and
 `BREW_PREFIX` set to hal's Homebrew prefix, the output is byte-identical to the live plists.
 `server/lms-up.sh` was byte-identical to the live script when it was first tracked
 (2026-12-13). The tracked copy is what hal should run. A `cmp` difference is drift made on
@@ -630,8 +652,9 @@ This uses the running LM Studio server and does not rerun the startup script.
 
 ### Reaching hal as `hal` (VIL-700)
 
-`hal` is the service account LM Studio and MergeWren run in (Atlas moved to `david` on
-2026-12-17, VIL-1812). Treat it as production. These SSH aliases reach hal as `david` or
+`hal` was the service account. Atlas moved to `david` on 2026-12-17 (VIL-1812), and MergeWren,
+LM Studio, OrbStack and Obscura followed the same day (VIL-1811); `hal` now holds only their
+disabled rollback copies. Treat it as production until VIL-1815 retires it. These SSH aliases reach hal as `david` or
 `hal`. They are machine-local, not tracked (`docs/reference/shell-and-path.md`): all of them
 in the personal Mac's `~/.ssh/config`, and `hal-as-hal` also in `david`'s `~/.ssh/config` on
 hal:

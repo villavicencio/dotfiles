@@ -31,8 +31,9 @@ case "${DOTFILES_PROFILE:-desk}" in
       echo "DOTFILES_PROFILE=server is a macOS profile (the Mac mini hal); this is $(uname)." >&2
       exit 1
     fi
-    # hal's Homebrew is preinstalled and owned by the service account, which
-    # can't install one (no admin). Check before Dotbot runs: without -x the
+    # hal's Homebrew is preinstalled and owned by the account the profile runs
+    # as (`david` since VIL-1811); the install never bootstraps one. Check
+    # before Dotbot runs: without -x the
     # layers are best-effort, so a missing brew caught only by the package
     # helper would still leave a half-configured server behind.
     # Same prefix rule as zsh/zshenv's BREW_PREFIX.
