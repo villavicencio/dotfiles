@@ -70,6 +70,7 @@ Each line is a rule; the file in parentheses has the why, the history and the ex
 - Behavior and config changes go on a branch (`feat/`, `fix/`, `chore/`, `docs/`, `style/`) and merge by PR. Docs, typos and handoffs can go straight to `master`. A ticket always gets its own branch, named `<type>/vil-N-<slug>` (e.g. `feat/vil-522-statusline-ticket`), so the statusline shows its id (VIL-522).
 - Review is review-stack (MergeWren). It reviews each new head of a non-draft PR in 2–6 minutes. Wait for the current head's verdict with `source bin/lib/mergewren-review.sh; mergewren_review <N>` (`docs/agents/code-review.md`, "Merging on a MergeWren review").
   Direct Leads must also pass every gate in AGENTS.md. Other PRs are merge-ready when that comment has no unwaived high or critical finding and the unresolved-threads check is empty. A `partial` or `failed` verdict, or "did not complete", means not reviewed. Don't wait for or trigger CodeRabbit here.
+- MergeWren reads replies on the next reviewed head. Follow the [thread disposition protocol](docs/agents/code-review.md#merging-on-a-mergewren-review) for later PR commit references and eligible `Declined:` replies on resolved threads. Resolve each fixed or declined thread.
 - A docs-only PR skips the install matrix but not the review.
 
 ## Structure

@@ -43,7 +43,7 @@ original Home authorization and this rule on master. Proposed edits grant no aut
 2. Pin the current `villavicencio/dotfiles` master tip. At that tip and the reviewed
    SHA, read both root instruction files in full from GitHub as regular blobs.
    Hold on incomplete reads, conflicting authority or drift.
-3. Follow the review procedure below. Require `mergewren_review <N> villavicencio/dotfiles`
+3. Follow the [thread disposition protocol](docs/agents/code-review.md#merging-on-a-mergewren-review). Require `mergewren_review <N> villavicencio/dotfiles`
    exit 0 and a complete, mergeable MergeWren verdict for that exact SHA with zero critical and
    zero high findings. Allow at most one fix round. Stop on a new critical or remaining
    high. Verify dispositions, no blocking reviews and no unresolved threads across all pages.
@@ -342,11 +342,14 @@ history — never create new GitHub issues).
   head with `source bin/lib/mergewren-review.sh && mergewren_review <N>` (`docs/agents/code-review.md`,
   "Merging on a MergeWren review"), fix the real findings and push; the
   new head is re-reviewed automatically. For direct Leads the stricter gates above also apply. Merge when the current head's review has no high or
-  critical finding that is neither fixed nor waived with David. It doesn't read thread
-  replies. Since MergeWren 0.4.0 each inline finding is also a thread: resolve it once
-  fixed (listed under "Resolved") or declined. An incremental round can keep a finding
-  "Still open" after the code it describes is gone; check it against the code and decline
-  it as stale (`docs/reference/review-and-merge.md` has the #239 case). A `partial` verdict means a file wasn't
+  critical finding that is neither fixed nor waived with David.
+  MergeWren reads thread replies when it reviews a new head. Follow the
+  [thread disposition protocol](docs/agents/code-review.md#merging-on-a-mergewren-review).
+  For a fix, reply with a PR commit made after the reviewed head. For an eligible
+  decline, start the reply exactly with `Declined:`, give the reason without naming
+  a fix commit and record it in the PR body too. Never decline critical or security
+  findings through a thread. Resolve each fixed or declined thread. A decline counts
+  only on a resolved thread. A `partial` verdict means a file wasn't
   reviewed, and so does "⚠️ The review did not complete": tell David. CodeRabbit comments are
   optional input: don't wait for them or re-trigger `@coderabbitai`.
 
