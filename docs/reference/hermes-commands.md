@@ -12,11 +12,12 @@ user-facing table is in `README.md` ("Hermes agents").
 `_hal_console` now serves only `atlas`. Axiom's Hermes profile, vault, feed mirror, Orca project
 and project folder were removed separately. The notes below are about Atlas and Syd only.
 
-- **`atlas`** opens the agent that runs as hal's `hal` account: Atlas, Hermes's `default`
-  profile. It has its own tmux socket and session, and its own Orca project on hal: a
-  placeholder git repo at `~/Projects/hermes` in `david`'s home, holding only a README. The
-  console is:
-  - `sudo -u hal -i tmux -L atlas new -A -s atlas 'atlas; exec zsh -il'`
+- **`atlas`** opens the agent that runs as `david` on hal: Atlas, Hermes's `default`
+  profile, with its home in `david`'s `~/.hermes`. It ran as the `hal` account until
+  2026-12-17 (VIL-1812). It has its own tmux socket and session, and its own Orca project on
+  hal: a placeholder git repo at `~/Projects/hermes` in `david`'s home, holding only a README.
+  The console is:
+  - `tmux -L atlas new -A -s atlas 'atlas; exec zsh -il'`, as `david`, with no `sudo`
 
   It calls `_hal_console` (`zsh/functions/hal_console.sh`), which holds how the tab is opened:
   - On a desk Mac, it opens the console in an Orca tab. The tab is in the workspace on the
@@ -27,7 +28,9 @@ and project folder were removed separately. The notes below are about Atlas and 
     the suffix in `atlas.sh` follows. The Orca CLI can't set a project's name or
     icon (`orca repo set` only takes worktree visibility); use the project settings in the
     app. An uploaded icon must be a PNG of at most 256 KB; `pngquant` gets a 512×512 there.
-  - On hal as `david`, it runs the console in place. The test is whether a local `hal` account
+  - On hal as `david`, Hermes's `~/.local/bin/atlas` wrapper normally exists, so the function
+    isn't defined and `atlas` runs Atlas in the current terminal. Without the wrapper,
+    `_hal_console` runs the console in place. Its test is whether a local `hal` account
     exists, not whether `orca` is on PATH. Orca's tabs on hal put an `orca` CLI there too, and
     that one talks to hal's own Orca server, which has no `hal-svc` environment (#229).
 - **`syd`** is `hermes -p syd --tui "$@"`. It's defined only where `~/.hermes/profiles/syd`
@@ -48,8 +51,8 @@ and project folder were removed separately. The notes below are about Atlas and 
   `david`, `hal-pilot-worker`); don't hand-edit it.
 - **Both step aside for a Hermes wrapper of the same name.** `hermes profile alias <profile>
   [--name <name>]` writes `~/.local/bin/<name>`, which a function would shadow. Each file
-  checks for that wrapper and drops its function (`unfunction`) when it exists. On hal as `hal`,
-  `atlas` is that wrapper.
+  checks for that wrapper and drops its function (`unfunction`) when it exists. On hal as
+  `david`, `atlas` is that wrapper (`hermes -p default`).
 - **Each Orca project belongs to one machine.** The `hermes` project is on hal
   (`hal-svc`), and `syd` is local, so Syd can't start from it. A plus-sign terminal is a plain
   shell. A setup script doesn't change that, because it only runs when Orca creates a worktree.

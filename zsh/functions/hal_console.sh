@@ -1,16 +1,18 @@
 #!/usr/bin/env zsh
 
-# _hal_console — the body of `atlas`, the Hermes agent that runs as hal's `hal`
-# account. Usage:
+# _hal_console — the body of `atlas`, the Hermes agent that runs as `david` on
+# hal (VIL-1812). Usage:
 #
 #   _hal_console <name> <tab title> <project path suffix> <Orca environment> <console command...>
 #
 # On a desk Mac it opens the console command in a new Orca tab, in the workspace
 # on <Orca environment> whose path ends in <project path suffix>, and brings the
 # tab forward. On hal as `david` (`ssh hal`, the phone, an Orca tab on hal) it
-# runs the console command in place. A local `hal` account is the test, not a
-# missing `orca`: Orca's tabs on hal put its CLI on PATH too, but that one talks
-# to hal's own Orca server, which has no hal-svc environment.
+# runs the console command in place; there Hermes's ~/.local/bin/atlas wrapper
+# normally exists, so atlas.sh steps aside before this is reached. A local `hal`
+# account is the test, not a missing `orca`: Orca's tabs on hal put its CLI on
+# PATH too, but that one talks to hal's own Orca server, which has no hal-svc
+# environment.
 #
 # Workspaces are found by path suffix, so no home path is written here.
 function _hal_console() {
