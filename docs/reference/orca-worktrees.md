@@ -342,6 +342,6 @@ Checked 2026-11-03 on the personal Mac, Orca 1.4.238.
   Claude Code resumes with `claude --resume` (or `claude -c`) in the same directory, and Syd
   lists its sessions with `syd sessions list`. Whether Orca reopens the tabs by itself after a
   reboot hasn't been tested (the Mac had been up since 2026-09-22).
-- **Atlas doesn't run on the Mac.** It runs in tmux on hal as `hal`, and its Orca
-  tabs are on the `hal-svc` environment, so neither an Orca restart nor a Mac reboot touches
-  it. `atlas` reattaches (`tmux new -A`). Rebooting hal ends it.
+- **Atlas doesn't run on the Mac.** It runs in tmux on hal as `david` (as `hal` before
+  2026-12-17), and its Orca tabs are on the `hal-svc` environment, so neither an Orca restart
+  nor a Mac reboot touches it. `atlas` reattaches (`tmux new -A`). Rebooting hal ends it.

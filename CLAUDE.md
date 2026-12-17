@@ -59,7 +59,7 @@ Each line is a rule; the file in parentheses has the why, the history and the ex
 - Topgrade from an agent shell has no TTY, so a cask's sudo fails. Touch ID for sudo is a manual root step (`docs/reference/tooling.md`).
 - `topgrade/topgrade.toml` skips steps via `[misc] disable` with exact variant names; `vim` stays disabled.
 - Windows: adding or removing a link in `install.ps1` means updating CI's `EXPECTED_LINKS`; never run `python3` in a Windows install step (`docs/reference/windows.md`).
-- A Claude or Codex session that runs its own SSH commands as `hal` on hal uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher keeps its path (Orca's `hal-svc` environment, then `sudo -u hal -i`). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in `docs/reference/install-and-server.md`, "Reaching hal as `hal`" (VIL-700).
+- A Claude or Codex session that runs its own SSH commands as `hal` on hal uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher opens Orca's `hal-svc` environment and runs Atlas as `david`, with no `sudo` (VIL-1812). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in `docs/reference/install-and-server.md`, "Reaching hal as `hal`" (VIL-700).
 - hal's dotfiles: once VIL-700's move is complete (its `relink` step, run as `hal` with `DOTFILES_DRY_RUN=1`, says `done already`), `hal`'s links point into `david`'s clone. Pull it as `david` (`ssh hal`); don't run git in it as `hal`, and don't give `hal` a `safe.directory` entry for it; don't run `./install` as `hal` from it until VIL-736. The steps, Atlas's hourly check and recovery: `docs/reference/install-and-server.md`, "One dotfiles clone on hal".
 - The hal overnight pilot runner (VIL-396) lives in the private repo `villavicencio/hal-pilot`, cloned on hal as `david` at `~/Projects/hal-pilot`, not here (VIL-515).
 - Orca Bots (a dated map of the docs; re-fetch before acting on it): `docs/reference/orca-bots.md`.
@@ -89,6 +89,7 @@ ci/             CI assets (Dockerfile for install-matrix's linux leg, PSScriptAn
                 server-profile-checks.sh for its macos-server leg; cleanup-merged-branch-checks.sh,
                 delete-leftover-branch-checks.sh, mergewren-review-checks.sh, op-agent-checks.sh, desktop-commander-remote-log-checks.sh,
                 hal-memory-pull-checks.sh, hal-as-hal-key-checks.sh, hal-shared-clone-checks.sh,
+                atlas-launcher-checks.sh,
                 statusline-checks.sh and model-credit-checks.sh (with its fake gh,
                 model-credit-fake-gh.py), run by hand, not in CI)
 git/            gitconfig, gitignore, gitattributes, gitconfig.linux (Linux overlay — see

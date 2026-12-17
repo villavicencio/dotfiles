@@ -92,11 +92,14 @@ Two shell commands start the Hermes agents. They live in `zsh/functions/atlas.sh
 
 | Command | Agent | What it does |
 |---|---|---|
-| `atlas` | Atlas: Hermes's `default` profile, on hal, run by the `hal` account | **On a desk Mac:** opens a tab in Orca's `hermes` project (on hal) and enters Atlas's tmux session as `hal`. `sudo` asks for `david`'s password on hal, once per visit. **On hal as `david`:** enters the same session in the current terminal. **On hal as `hal`:** Hermes's own `atlas` wrapper. |
+| `atlas` | Atlas: Hermes's `default` profile, on hal, run by the `david` account (since 2026-12-17) | **On a desk Mac:** opens a tab in Orca's `hermes` project (on hal) and enters Atlas's tmux session as `david`, with no `sudo`. **On hal as `david`:** Hermes's own `atlas` wrapper in `~/.local/bin`, in the current terminal. |
 | `syd` | Syd: the `syd` profile, on the personal Mac only | Runs `hermes -p syd --tui` in the current terminal and passes on any arguments. |
 
-The first `atlas` starts Atlas, and later ones attach to it. Quitting Atlas leaves you at
-hal's shell, and closing the tab leaves Atlas running. `atlas` takes no arguments.
+From a desk Mac, the first `atlas` starts Atlas in tmux, and later ones attach to it. Quitting
+Atlas leaves you at hal's shell, and closing the tab leaves Atlas running. On hal itself,
+`atlas` is a plain Hermes session in the current terminal, so closing that terminal ends it;
+for the persistent console there, run `tmux -L atlas new -A -s atlas 'hermes -p default; exec zsh -il'`.
+The desk Mac `atlas` takes no arguments.
 
 ```bash
 syd                  # new session in the TUI
