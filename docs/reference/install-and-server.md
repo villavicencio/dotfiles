@@ -569,14 +569,9 @@ to 2026-12-15 08:42:08 PT (16:42:08 UTC). Re-read from the log on 2026-12-15 09:
 
 #### Console sessions
 
-`who | grep console` on hal lists only `hal` (read 2026-12-15 09:06 PT). These accounts are
-decided:
-
-| Account | Console session | Reason |
-|---|---|---|
-| `hal` | Stays logged in | LM Studio's LaunchAgent `dev.hal.lmstudio` runs in `hal`'s GUI session (`gui/503`) and runs `lms-up.sh` at login, so LM Studio lives in that session. |
-| `david` | Logged out when not in use | A GUI session holds memory (about 7.6 GB resident on 2026-12-14). SSH and Orca sessions keep working after the logout, as on 2026-12-14. |
-| `admin` | Stays logged out | It is the sudo account, so a console session is a security risk as well as a memory cost. `who | grep -c '^admin .*console'` prints 0. |
+After the account cutover, macOS auto-logs in as `david`. Keep that console session logged in so
+the Orca and LM Studio LaunchAgents stay under supervision. Locking the screen keeps the session
+running. The former `hal` and `admin` accounts have been retired.
 
 #### `iogpu.wired_limit_mb`
 
@@ -986,3 +981,59 @@ move doesn't stop one.
 - Step 1: nothing to undo.
 
 After changing any of the three scripts, run `ci/hal-shared-clone-checks.sh`.
+
+### Orca and Obscura after power loss
+
+On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent keeps the active
+managed Orca build running on `127.0.0.1:6801`. Its launcher follows
+`~/.orca-remote/orcad-active.json` and checks that any existing listener is the active Orca build.
+After a replacement wins Orca's native profile lock and reports readiness, the launcher archives
+the previous managed markers and refused, owner-only sockets for dead processes in a private
+`~/.orca-remote/stale-startup-*` folder. An unrelated listener produces an error in the job log.
+
+To stage the job on hal as david from the Dotfiles checkout:
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+  agent="$HOME/Library/LaunchAgents/dev.hal.orcad.plist"
+  bin="$HOME/.local/bin/hal-orcad-start.py"
+  brew_prefix=$(brew --prefix)
+  staged_agent=$(mktemp "$agent.XXXXXX")
+  staged_bin=$(mktemp "$bin.XXXXXX")
+  trap 'rm -f "$staged_agent" "$staged_bin"' EXIT
+  install -m 700 server/orcad-start.py "$staged_bin"
+  sed -e "s|__HOME__|$HOME|g" -e "s|__BREW_PREFIX__|$brew_prefix|g"     server/dev.hal.orcad.plist.in > "$staged_agent"
+  plutil -lint "$staged_agent"
+  mv "$staged_bin" "$bin"
+  mv "$staged_agent" "$agent"
+  domain="gui/$(id -u)"
+  if ! launchctl print "$domain/dev.hal.orcad" >/dev/null 2>&1; then
+    launchctl bootstrap "$domain" "$agent"
+  fi
+)
+```
+
+Staging a newer copy while the job is running leaves the current process in place. The next login
+uses the staged plist and launcher.
+
+Check the job with `launchctl print "gui/$(id -u)/dev.hal.orcad"` and its log at
+`~/Library/Logs/orcad-start.log`. Before a managed Orca update that stops or replaces the server,
+boot out this job to keep it from restarting the current build during the update. Load it again
+when the managed update and its health check finish.
+
+The Obscura container uses a private temporary filesystem for its disposable artifact capture
+directory. The runtime takes its normal exclusive lock inside that mount. A new container start
+gets an empty mount, so a stale lock from an unclean exit cannot carry over. When recreating hal's
+container, carry forward this Docker argument:
+
+```sh
+--tmpfs /var/lib/browse-gateway/artifacts:rw,noexec,nosuid,nodev,size=128m,mode=0700,uid=0,gid=0
+```
+
+Keep the separate consumers and credential vault bind mounts. Check `docker inspect
+browse-gateway-http` for the mount and use `hermes mcp test browse-gateway` to verify authenticated
+tool discovery. For a host reboot check, observe hal from another machine and check that Orca's
+server PID is a child of the launch job before relying on the MacBook’s Orca client to connect.
