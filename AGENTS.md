@@ -393,8 +393,9 @@ without running it. Details: "System tweaks" in `docs/reference/windows.md`.
 ### Server profile (`hal`)
 
 `DOTFILES_PROFILE=server ./install` sets up `hal`, the headless Mac mini. It runs as
-`david`, which owns Homebrew at `/opt/homebrew` and runs hal's services since VIL-1811
-(2026-12-17); the old `hal` account keeps only disabled rollback copies until VIL-1815.
+`david`, which owns Homebrew at `$BREW_PREFIX` and runs hal's services since VIL-1811
+(2026-12-17). The old `hal` account keeps rollback copies until VIL-1815, and its OrbStack and
+Orca server still run (see "Services under `david`" in `docs/reference/install-and-server.md`).
 `--dry-run` previews it. In short:
 - `base.yaml` runs with `--except clean`, then `server.yaml` runs in place of `darwin.yaml`.
 - Packages come from `brew/Brewfile.server` (formulae plus allowlisted casks (vercel, 1password-cli and raycast)), with

@@ -74,18 +74,16 @@ itself (seen 2026-10-22). The sign-in lasts for that terminal only, until about 
    a note.
 4. Add a test item to Agents, e.g. `op-agent-test` with a password field.
 
-**On hal, as `hal`** (Homebrew at `$BREW_PREFIX` belongs to `hal`): the server install
-(`DOTFILES_PROFILE=server ./install`) installs the cask and links `~/.local/bin/op-agent` into
-the clone `hal` runs from. After VIL-700's move ("One dotfiles clone on hal" in
-`docs/reference/install-and-server.md`), that link points into `david`'s clone, a pull as
-`david` updates the wrapper for both accounts, and the server install as `hal` waits on
-VIL-736. Until VIL-736 lands, the cask alone installs as `hal` with
-`brew install --cask 1password-cli`.
+**On hal, as `david`** (Homebrew at `$BREW_PREFIX` belongs to `david` since VIL-1811): the
+server install (`DOTFILES_PROFILE=server ./install`) installs the cask; the cask alone installs
+with `brew install --cask 1password-cli`. `~/.local/bin/op-agent` is a link into `david`'s
+clone (seen 2026-11-16). If it's missing:
+`ln -s ~/Projects/Personal/dotfiles/bin/op-agent ~/.local/bin/op-agent`.
 
-**On hal, as `david`:** `~/.local/bin/op-agent` is a link into `david`'s clone (seen
-2026-11-16). If it's missing:
-`ln -s ~/Projects/Personal/dotfiles/bin/op-agent ~/.local/bin/op-agent`. `op` itself comes
-from `hal`'s Homebrew, which `david` can run.
+**On hal, as `hal`:** nothing is installed as `hal` any more; it can't write the prefix. Its
+`~/.local/bin/op-agent` links into `david`'s clone (VIL-700's move, "One dotfiles clone on hal"
+in `docs/reference/install-and-server.md`), so a pull as `david` updates the wrapper for both
+accounts, and it runs `op` from `david`'s Homebrew.
 
 After changing `bin/op-agent`, run `ci/op-agent-checks.sh` (a stub `op`; no account needed).
 
