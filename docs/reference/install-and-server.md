@@ -133,9 +133,20 @@ since its jobs are LaunchAgents in `gui/<hal uid>`.
      Drain requests, then run `~/.lmstudio/bin/lms daemon down` as `david`, and check port 1234
      has no listener.
    - Obscura: `docker stop browse-gateway-http` in `david`'s OrbStack.
-2. Copy back what `david`'s copy wrote, with both copies stopped. MergeWren: fetch `david`'s
-   `main` into `hal`'s clone (`--ff-only`) and copy `var/` back. Obscura: copy new vault entries
-   back. LM Studio: copy back any token created or revoked under `david`.
+2. Copy back what `david`'s copy wrote, with both copies stopped.
+   - MergeWren: as `david`,
+     `git -C ~/Projects/review-stack bundle create /Users/Shared/review-stack-main.bundle main`.
+     As `hal`, in its clean `main`:
+     `git fetch /Users/Shared/review-stack-main.bundle main && git merge --ff-only FETCH_HEAD`,
+     then check `git rev-parse HEAD` equals `david`'s `git -C ~/Projects/review-stack rev-parse main`.
+     Then, as `david`,
+     `rsync -a --delete ~/Projects/review-stack/var/ hal-as-hal:Projects/review-stack/var/`.
+   - Obscura: copy new vault entries back.
+   - LM Studio: the token store keeps only hashes, and a revoked token leaves no entry to copy,
+     so replace `hal`'s whole store, never edit it. Keep a backup of `hal`'s
+     `~/.lmstudio/.internal/permissions-store.json`, then put `david`'s copy of that file in its
+     place. After step 3, check that a token revoked under `david` gets 401 from the rollback
+     server before anything relies on it.
 3. As `hal`, at its desktop session or over `ssh hal-as-hal` once the login is re-enabled:
    `launchctl enable gui/$(id -u)/<label>` and
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`, or
@@ -143,17 +154,28 @@ since its jobs are LaunchAgents in `gui/<hal uid>`.
 4. Check health as in the switch: the watcher's heartbeat advances, `lms ps` lists 35B,
    Atlas's Obscura MCP test lists its tools.
 
-Homebrew rolls back by an admin, from a fresh shell: no variable needs to be set first. The first
-line picks the prefix the way `install` and `zsh/zshenv` do. The second changes ownership only
-when that prefix holds Homebrew and `david` owns it, so it never touches the parent directory:
+Homebrew rolls back by an admin, from a fresh shell: no variable needs to be set first. Save the
+block to a file and run it with `bash`. It asks `brew` for the prefix through `david`'s login
+shell, which sets Homebrew up, so nothing names a prefix by hand. It stops unless the prefix
+holds `brew` and every entry under it belongs to `david` or `hal`. Then it changes ownership
+under the prefix only, never its parent, and checks that nothing is left:
 
 ```bash
-if [ "$(uname -m)" = arm64 ]; then BREW_PREFIX=/opt/homebrew; else BREW_PREFIX=/usr/local; fi
-[ -x "$BREW_PREFIX/bin/brew" ] && [ "$(/usr/bin/stat -f %Su "$BREW_PREFIX")" = david ] && sudo chown -R hal "$BREW_PREFIX"
+set -u
+BREW_PREFIX=${BREW_PREFIX:-$(sudo -u david -i brew --prefix 2>/dev/null)}
+[ -n "$BREW_PREFIX" ] && [ -x "$BREW_PREFIX/bin/brew" ] || { echo "no Homebrew prefix found; set BREW_PREFIX" >&2; exit 1; }
+other=$(sudo find "$BREW_PREFIX" -xdev ! -user david ! -user hal -print -quit)
+[ -z "$other" ] || { echo "owned by neither david nor hal: $other; nothing changed" >&2; exit 1; }
+sudo chown -R hal "$BREW_PREFIX"
+left=$(sudo find "$BREW_PREFIX" -xdev ! -user hal -print -quit)
+[ -z "$left" ] || { echo "not yet hal's: $left; run the block again" >&2; exit 1; }
+echo "all of $BREW_PREFIX now belongs to hal"
 ```
 
-On hal the first line gives `/opt/homebrew` (checked 2026-12-17 with `BREW_PREFIX` unset and
-`echo` in place of `sudo chown`).
+A run cut short leaves a mix of `david` and `hal` under the prefix. The check allows that mix, so
+running the block again finishes the job. Checked on hal on 2026-12-17 with `BREW_PREFIX` unset,
+`david`'s login shell standing in for `sudo -u david -i` and `echo` in place of `sudo chown`: it
+picks hal's Homebrew prefix and not its parent, and changes nothing.
 
 ### LM Studio start-up files on hal (VIL-1065)
 
@@ -728,8 +750,11 @@ tabs log in as `david` and run Atlas's tmux session as `david`, with no `sudo`
 Rules:
 
 - A Claude or Codex session reaches hal as `david`: locally on hal, or with `ssh hal` from the
-  Mac. While the `hal` login is disabled, nothing runs as `hal`. Before that (and in a rollback
-  that re-enables it), a session that ran its own SSH commands as `hal` used `hal-as-hal`.
+  Mac. While the `hal` login is disabled, no new session or SSH login runs as `hal`. Services
+  already running as `hal` (its OrbStack, watchdog, Orca server and `opencode serve`) stay live
+  until VIL-1815, so treat the account as production. Before the login was disabled (and in a
+  rollback that re-enables it), a session that ran its own SSH commands as `hal` used
+  `hal-as-hal`.
   Never `hal-orca`, which is Orca's key, and never `hal-svc`, which needs David's password.
 - David's `atlas` launcher opens an Orca tab on the `hal-svc` environment, which logs in as
   `david`, and runs Atlas there as `david` with no `sudo` (`zsh/functions/atlas.sh`,

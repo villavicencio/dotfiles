@@ -87,7 +87,7 @@ accounts, and it runs `op` from `david`'s Homebrew.
 
 After changing `bin/op-agent`, run `ci/op-agent-checks.sh` (a stub `op`; no account needed).
 
-**The token file on hal, for `hal` and for `david`.** The section above explains what `david`'s
+**The token file on hal, for `david` (and `hal` only in a rollback).** The section above explains what `david`'s
 copy exposes. Run this from the personal Mac, in a terminal with `op signin` done. The token
 goes from your 1Password straight into the file over SSH and is never shown. `hal` logs in as
 `david` with the Mac's main key. Since 2026-12-17 the `hal` login is disabled (VIL-1811), so the
@@ -117,7 +117,7 @@ every listed account was written, and the block exits non-zero if not. An empty
 file from a failed first attempt is exactly the problem this ticket started from. (Done on
 2026-10-22: 820 bytes for each account, same SHA-256.)
 
-**Verify** (as each account):
+**Verify** (as `david`; as `hal` too only after a rollback re-enables its login and writes its token):
 ```bash
 op-agent whoami                      # the service account, not a person
 t=$(mktemp); op-agent read -f -o "$t" op://Agents/op-agent-test/password && wc -c < "$t"; rc=$?; rm -f "$t" || rc=1; (exit $rc)
