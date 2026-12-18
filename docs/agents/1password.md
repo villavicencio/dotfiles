@@ -89,32 +89,31 @@ After changing `bin/op-agent`, run `ci/op-agent-checks.sh` (a stub `op`; no acco
 
 **The token file on hal, for `hal` and for `david`.** The section above explains what `david`'s
 copy exposes. Run this from the personal Mac, in a terminal with `op signin` done. The token
-goes from your 1Password straight into the file over SSH and is never shown. `hal-as-hal` (once set
-up) logs in as `hal` and `hal` logs in as `david`, both with the Mac's main key. `hal-orca` (Orca's
-key) and `hal-svc` (sudo) are not for this; see "Reaching hal as `hal`" in
-`docs/reference/install-and-server.md`. Do that section's setup steps first: until the main key
-is on `hal`'s `authorized_keys` and the alias is in the Mac's `~/.ssh/config`, the loop's `hal-as-hal`
-pass fails.
+goes from your 1Password straight into the file over SSH and is never shown. `hal` logs in as
+`david` with the Mac's main key. Since 2026-12-17 the `hal` login is disabled (VIL-1811), so the
+loop writes `david`'s copy only; add `hal-as-hal` to its host list only in a rollback that
+re-enables that login (setup: "Reaching hal as `hal`" in `docs/reference/install-and-server.md`).
+`hal-orca` (Orca's key) and `hal-svc` (sudo) are not for this.
 ```bash
 tok="$(op item get "hal-agents service account" --fields label=credential --reveal)"; st=$?
 if [ "$st" != 0 ] || [ "${tok#ops_}" = "$tok" ]; then
   echo "op item get failed or returned no service-account token; nothing sent" >&2; unset tok; false
 else
   rc=0
-  for host in hal-as-hal hal; do
+  for host in hal; do
     printf '%s\n' "$tok" | ssh "$host" "n=$(( ${#tok} + 1 ));"' umask 077; d=~/.config/op-agent; mkdir -p "$d" && cat > "$d/token.new" && [ "$(head -c 4 "$d/token.new")" = ops_ ] && [ "$(wc -c < "$d/token.new" | tr -d " ")" = "$n" ] && mv -f "$d/token.new" "$d/token" && echo "written on hal as $(id -un), $n bytes" || { rm -f "$d/token.new"; echo "nothing written on hal as $(id -un); existing token kept" >&2; exit 1; }' || rc=1
   done
   unset tok
-  if [ "$rc" = 0 ]; then echo "both accounts written"; else echo "FAILED for at least one account; see above" >&2; false; fi
+  if [ "$rc" = 0 ]; then echo "every listed account written"; else echo "FAILED for at least one account; see above" >&2; false; fi
 fi
 ```
-Each line should report a non-zero byte count, and the two counts should match. The token is
+Each line should report a non-zero byte count, and with both hosts listed the two counts should match. The token is
 read into a shell variable on the Mac and checked there first: if `op item get` fails, or
 returns anything that isn't a service-account token (they all start with `ops_`), nothing is
 sent. On hal it goes to `token.new` and replaces `token` only when the new file starts with
 `ops_` **and** has exactly the byte count the Mac sent along, so a connection that drops
 partway leaves the existing token alone. The last line says whether
-both accounts were written, and the block exits non-zero if not. An empty
+every listed account was written, and the block exits non-zero if not. An empty
 file from a failed first attempt is exactly the problem this ticket started from. (Done on
 2026-10-22: 820 bytes for each account, same SHA-256.)
 

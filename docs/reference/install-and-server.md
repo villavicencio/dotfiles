@@ -117,10 +117,11 @@ which still run. `hal`'s Orca server and `opencode serve` also still run (VIL-18
 | MergeWren watcher and console | `com.mergewren.watch` (`watch --send`) and `com.mergewren.console` (127.0.0.1:9130, the tailnet-only Tailscale route on 8444) from `~/Projects/review-stack` | `var/` copied with the watcher idle; `main` fast-forwarded from `hal`'s clone, which can sit ahead of GitHub by the watcher's ledger commits; `CODEX_HOME=~/.codex-mergewren` and `~/.codex-local-review`, each a fresh Codex sign-in; `gh`; pinned `gitleaks`, `shellcheck`, `actionlint` and `ocr` in `~/.local/bin` | Both labels disabled; `hal`'s `$HOME/Projects/review-stack` and its `var/` untouched |
 | LM Studio | `dev.hal.lmstudio`, rendered from `server/dev.hal.lmstudio.plist.in`, running `~/bin/lms-up.sh` (`*:1234`) | `~/.lmstudio` copied from `hal`, with `hal`'s home directory replaced by `david`'s in its settings, indexes and two backend venvs; models stay in `/Users/Shared/models` (group `hal-ai`); API tokens unchanged | Label disabled, daemon down |
 | OrbStack and Obscura | OrbStack started headless (`orbctl start`); `dev.hal.container-watchdog` restarts it; container `browse-gateway-http` on 127.0.0.1:8080, created by browse-gateway's `scripts/deploy/launch-http.sh` with `~/browse-gateway-deploy.env` | Same image id, loaded from `hal`'s OrbStack; `~/vault` and `~/.hermes/.openclaw-shim/{.browse-gateway-env,consumers.json}` copied owner-only, with the vault path line rewritten | Container stopped, not removed; `hal`'s OrbStack still runs |
-| Homebrew | `$BREW_PREFIX` owned by `david:staff` | — | `sudo chown -R hal "${BREW_PREFIX:?}"` |
+| Homebrew | `$BREW_PREFIX` owned by `david:staff` | — | Ownership back to `hal` (below) |
 
-**Rollback**, one service at a time. `hal` must have a desktop session (`who | grep console`
-lists it), since its jobs are LaunchAgents in `gui/<hal uid>`.
+**Rollback**, one service at a time. The `hal` login is disabled since 2026-12-17, so an admin
+re-enables it first. `hal` must then have a desktop session (`who | grep console` lists it),
+since its jobs are LaunchAgents in `gui/<hal uid>`.
 
 1. Stop `david`'s copy so it can't start again. For each label, as `david`:
    `launchctl disable gui/$(id -u)/<label>`, then `launchctl bootout gui/$(id -u)/<label>`, then
@@ -135,13 +136,24 @@ lists it), since its jobs are LaunchAgents in `gui/<hal uid>`.
 2. Copy back what `david`'s copy wrote, with both copies stopped. MergeWren: fetch `david`'s
    `main` into `hal`'s clone (`--ff-only`) and copy `var/` back. Obscura: copy new vault entries
    back. LM Studio: copy back any token created or revoked under `david`.
-3. As `hal` (`ssh hal-as-hal`): `launchctl enable gui/$(id -u)/<label>` and
+3. As `hal`, at its desktop session or over `ssh hal-as-hal` once the login is re-enabled:
+   `launchctl enable gui/$(id -u)/<label>` and
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`, or
    `docker start browse-gateway-http` in `hal`'s OrbStack.
 4. Check health as in the switch: the watcher's heartbeat advances, `lms ps` lists 35B,
    Atlas's Obscura MCP test lists its tools.
 
-Homebrew rolls back with `sudo chown -R hal "${BREW_PREFIX:?}"`, run by an admin.
+Homebrew rolls back by an admin, from a fresh shell: no variable needs to be set first. The first
+line picks the prefix the way `install` and `zsh/zshenv` do. The second changes ownership only
+when that prefix holds Homebrew and `david` owns it, so it never touches the parent directory:
+
+```bash
+if [ "$(uname -m)" = arm64 ]; then BREW_PREFIX=/opt/homebrew; else BREW_PREFIX=/usr/local; fi
+[ -x "$BREW_PREFIX/bin/brew" ] && [ "$(/usr/bin/stat -f %Su "$BREW_PREFIX")" = david ] && sudo chown -R hal "$BREW_PREFIX"
+```
+
+On hal the first line gives `/opt/homebrew` (checked 2026-12-17 with `BREW_PREFIX` unset and
+`echo` in place of `sudo chown`).
 
 ### LM Studio start-up files on hal (VIL-1065)
 
@@ -685,8 +697,14 @@ This uses the running LM Studio server and does not rerun the startup script.
 LM Studio, OrbStack and Obscura followed the same day (VIL-1811). `hal` keeps disabled
 LaunchAgents and a stopped Obscura container for rollback, and its OrbStack runtime, watchdog
 and Orca server still run ("Services under `david`", above). Treat it as production until
-VIL-1815 retires it. These SSH aliases reach hal as `david` or
-`hal`. They are machine-local, not tracked (`docs/reference/shell-and-path.md`): all of them
+VIL-1815 retires it.
+
+**Since 2026-12-17 the `hal` login is disabled.** `hal-as-hal` and `hal-orca` no longer connect.
+A session on hal runs as `david` and needs no SSH. From the personal Mac, reach hal as `david`
+with `ssh hal`. The aliases and setup steps below are kept as the VIL-700 record and for a
+rollback, which first needs an admin to re-enable the login.
+
+These SSH aliases reach hal as `david` or `hal`. They are machine-local, not tracked (`docs/reference/shell-and-path.md`): all of them
 in the personal Mac's `~/.ssh/config`, and `hal-as-hal` also in `david`'s `~/.ssh/config` on
 hal:
 
@@ -709,9 +727,10 @@ tabs log in as `david` and run Atlas's tmux session as `david`, with no `sudo`
 
 Rules:
 
-- A Claude or Codex session that runs its own SSH commands as `hal` uses `hal-as-hal`, on the
-  Mac and on hal alike. Never `hal-orca`, which is Orca's key, and never `hal-svc`, which
-  needs David's password.
+- A Claude or Codex session reaches hal as `david`: locally on hal, or with `ssh hal` from the
+  Mac. While the `hal` login is disabled, nothing runs as `hal`. Before that (and in a rollback
+  that re-enables it), a session that ran its own SSH commands as `hal` used `hal-as-hal`.
+  Never `hal-orca`, which is Orca's key, and never `hal-svc`, which needs David's password.
 - David's `atlas` launcher opens an Orca tab on the `hal-svc` environment, which logs in as
   `david`, and runs Atlas there as `david` with no `sudo` (`zsh/functions/atlas.sh`,
   `docs/reference/hermes-commands.md`; VIL-1812).
@@ -928,7 +947,8 @@ the key opens nothing.
 second part moves `hal` onto `david`'s clone, so one pull as `david` updates both accounts.
 Nothing changes on hal until the steps below are run. Until then, pull both clones:
 `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'` and
-`ssh hal-as-hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`.
+`ssh hal-as-hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`. Since the `hal` login was
+disabled (2026-12-17), only the pull as `david` applies.
 
 After the move:
 
