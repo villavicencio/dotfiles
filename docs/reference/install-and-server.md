@@ -986,3 +986,39 @@ move doesn't stop one.
 - Step 1: nothing to undo.
 
 After changing any of the three scripts, run `ci/hal-shared-clone-checks.sh`.
+
+### Orca and Obscura after power loss
+
+On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent keeps the active
+managed Orca build running on `127.0.0.1:6801`. Its launcher follows
+`~/.orca-remote/orcad-active.json` and leaves a running instance alone. Before starting a new
+instance, it moves dead boot and PID markers and refused, owner-only sockets to a private
+`~/.orca-remote/stale-startup-*` folder. Orca handles its separate native profile lock.
+
+To stage the job on hal as david from the Dotfiles checkout:
+
+```sh
+install -m 700 server/orcad-start.py "$HOME/.local/bin/hal-orcad-start.py"
+sed "s|__HOME__|$HOME|g" server/dev.hal.orcad.plist.in > "$HOME/Library/LaunchAgents/dev.hal.orcad.plist"
+plutil -lint "$HOME/Library/LaunchAgents/dev.hal.orcad.plist"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.hal.orcad.plist"
+```
+
+Check the job with `launchctl print "gui/$(id -u)/dev.hal.orcad"` and its log at
+`~/Library/Logs/orcad-start.log`. Before a managed Orca update that stops or replaces the server,
+boot out this job to keep it from restarting the current build during the update. Load it again
+when the managed update and its health check finish.
+
+The Obscura container uses a private temporary filesystem for its disposable artifact capture
+directory. The runtime takes its normal exclusive lock inside that mount. A new container start
+gets an empty mount, so a stale lock from an unclean exit cannot carry over. When recreating hal's
+container, carry forward this Docker argument:
+
+```sh
+--tmpfs /var/lib/browse-gateway/artifacts:rw,noexec,nosuid,nodev,size=128m,mode=0700,uid=0,gid=0
+```
+
+Keep the separate consumers and credential vault bind mounts. Check `docker inspect
+browse-gateway-http` for the mount and use `hermes mcp test browse-gateway` to verify authenticated
+tool discovery. For a host reboot check, observe hal from another machine and check that Orca's
+server PID is a child of the launch job before relying on the MacBook’s Orca client to connect.
