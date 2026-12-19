@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# dispatch-model-checks.sh — run bin/dispatch-model with a temporary HOME so live state is
-# never touched. Run by hand after changing the command or dv/dispatch-models.json; not CI.
+# dispatch-model-checks.sh — temporary HOME and explicit provider statuses keep these
+# checks independent of the live outage. Run after changing the command or list; not CI.
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 T="$(mktemp -d)" || { echo "mktemp -d failed" >&2; exit 1; }
@@ -12,42 +12,50 @@ STATE="$HOME/.local/state/dv/provider-status.json"
 fail=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
-before=$(git -C "$REPO" status --porcelain 2>/dev/null || true)
-
 expect() { # expect <role> <model>
   local out
   if out=$("$DM" "$1" 2>&1) && printf '%s' "$out" | jq -e --arg m "$2" \
       '.model == $m and (keys | sort) == ["agent", "model", "provider"]' >/dev/null; then
     ok "$1 -> $2"
-  else
-    bad "$1 expected $2 (got: $out)"
-  fi
+  else bad "$1 expected $2 (got: $out)"; fi
 }
 
-# With OpenCode Go available, normal tickets start with Kimi K3.1 Pro.
-jq '.providers.opencode_go.status = "available"' "$REPO/dv/dispatch-models.json" > "$T/go.json"
-if out=$(DISPATCH_MODEL_FILE="$T/go.json" "$DM" normal_ticket_lead 2>&1) &&
-  printf '%s' "$out" | jq -e '.agent == "opencode" and .model == "opencode-go/kimi-k3.1-pro" and .provider == "opencode_go"' >/dev/null 2>&1; then
-  ok "normal_ticket_lead -> go_kimi when opencode_go is available"
-else
-  bad "normal_ticket_lead with opencode_go available (got: $out)"
-fi
+git -C "$REPO" status --porcelain > "$T/status.before" || { echo "git status failed" >&2; exit 1; }
+cp "$REPO/dv/dispatch-models.json" "$T/model.before" || exit 1
 
-# The live list has opencode_go out, so normal tickets skip Kimi and monitor skips go_flash.
+# Explicit fixture statuses isolate expectations from the tracked outage.
+jq '.providers.splash.status = "available" | .providers.opencode_go.status = "out"
+  | .providers.opencode_zen.status = "available" | .providers.codex.status = "available"
+  | .providers.claude.status = "available" | .providers.deepinfra.status = "disabled"' \
+  "$REPO/dv/dispatch-models.json" > "$T/base.json" || exit 1
+export DISPATCH_MODEL_FILE="$T/base.json"
+
+# With OpenCode Go available, normal tickets start with Kimi K3.1 Pro.
+jq '.providers.opencode_go.status = "available"' "$T/base.json" > "$T/go.json" || exit 1
+if out=$(DISPATCH_MODEL_FILE="$T/go.json" "$DM" normal_ticket_lead 2>&1) && printf '%s' "$out" |
+  jq -e '.agent == "opencode" and .model == "opencode-go/kimi-k3.1-pro" and .provider == "opencode_go"' >/dev/null; then
+  ok "normal_ticket_lead -> go_kimi when opencode_go is available"
+else bad "normal_ticket_lead with opencode_go available (got: $out)"; fi
 expect small_ticket_lead splash/qwen4-35b-a3b
 expect normal_ticket_lead opencode/deepseek-v4.1-flash-free
 expect overflow_lead opencode/deepseek-v4.1-flash-free
 expect fallback_lead gpt-6.2-sol
 expect monitor opencode/deepseek-v4.1-flash-free
 
+# A separate smoke check on the tracked list checks shape, not a temporary outage.
+for role in small_ticket_lead normal_ticket_lead overflow_lead fallback_lead monitor; do
+  if out=$(DISPATCH_MODEL_FILE="$REPO/dv/dispatch-models.json" "$DM" "$role" 2>&1) &&
+    printf '%s' "$out" | jq -e '(.agent | type == "string") and (.model | type == "string") and (.provider | type == "string") and (keys | sort) == ["agent", "model", "provider"]' >/dev/null; then
+    ok "tracked list resolves $role"
+  else bad "tracked list $role (got: $out)"; fi
+done
+
 # DeepInfra stays skipped while disabled, even at the head of a role.
-jq '.roles.monitor = ["deepinfra_flash"] + .roles.monitor' "$REPO/dv/dispatch-models.json" > "$T/deepinfra.json"
+jq '.roles.monitor = ["deepinfra_flash"] + .roles.monitor' "$T/base.json" > "$T/deepinfra.json" || exit 1
 if out=$(DISPATCH_MODEL_FILE="$T/deepinfra.json" "$DM" monitor 2>&1) &&
-  printf '%s' "$out" | jq -e '.provider == "opencode_zen" and .model == "opencode/deepseek-v4.1-flash-free"' >/dev/null 2>&1; then
+  printf '%s' "$out" | jq -e '.provider == "opencode_zen" and .model == "opencode/deepseek-v4.1-flash-free"' >/dev/null; then
   ok "disabled deepinfra skipped"
-else
-  bad "disabled deepinfra skipped (got: $out)"
-fi
+else bad "disabled deepinfra skipped (got: $out)"; fi
 
 # mark-out writes state outside the repo; the next lookup skips the provider.
 if "$DM" mark-out opencode_zen --reason test >/dev/null 2>&1 &&
@@ -55,18 +63,25 @@ if "$DM" mark-out opencode_zen --reason test >/dev/null 2>&1 &&
     and (.providers.opencode_zen.timestamp | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([+-][0-9]{2}:[0-9]{2}|Z)$"))
     and .providers.opencode_zen.reason == "test"' "$STATE" >/dev/null 2>&1; then
   ok "mark-out records out, offset timestamp and reason"
-else
-  bad "mark-out state (got: $(cat "$STATE" 2>/dev/null || echo missing))"
-fi
+else bad "mark-out state (got: $(cat "$STATE" 2>/dev/null || echo missing))"; fi
 expect overflow_lead gpt-6.2-sol
-if out=$("$DM" monitor 2>&1); then
-  bad "monitor exits non-zero when all providers are out"
-elif printf '%s' "$out" | grep -q "no available model"; then
-  ok "monitor exits non-zero with a clear message"
-else
-  bad "monitor error message (got: $out)"
-fi
+if out=$("$DM" monitor 2>&1); then bad "monitor exits non-zero when all providers are out"
+elif printf '%s' "$out" | grep -q "no available model"; then ok "monitor exits non-zero with a clear message"
+else bad "monitor error message (got: $out)"; fi
 
-[ "$before" = "$(git -C "$REPO" status --porcelain 2>/dev/null || true)" ] && ok "checkout stays clean" || bad "checkout stays clean"
+# Concurrent writers must not lose each other's updates.
+for provider in splash opencode_go opencode_zen codex claude deepinfra; do
+  "$DM" mark-out "$provider" --reason race >/dev/null 2>&1 &
+done
+wait
+if jq -e '.providers | length == 6 and ([.[] | .status] | all(. == "out"))' "$STATE" >/dev/null 2>&1; then
+  ok "concurrent mark-out keeps every provider"
+else bad "concurrent mark-out state (got: $(cat "$STATE" 2>/dev/null || echo missing))"; fi
+
+if git -C "$REPO" status --porcelain > "$T/status.after" &&
+  cmp -s "$T/status.before" "$T/status.after" &&
+  cmp -s "$T/model.before" "$REPO/dv/dispatch-models.json"; then
+  ok "checkout and model list unchanged"
+else bad "checkout or model list changed"; fi
 [ "$fail" = 0 ] && echo "all dispatch-model checks passed" || echo "dispatch-model checks failed"
 exit "$fail"

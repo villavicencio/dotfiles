@@ -3,32 +3,11 @@
   "host": "hal",
   "timezone": "America/Los_Angeles",
   "roles": {
-    "small_ticket_lead": [
-      "local_qwen",
-      "go_flash",
-      "zen_flash",
-      "sol"
-    ],
-    "normal_ticket_lead": [
-      "go_kimi",
-      "go_flash",
-      "zen_flash",
-      "sol",
-      "claude_opus"
-    ],
-    "overflow_lead": [
-      "go_flash",
-      "zen_flash",
-      "sol",
-      "claude_opus"
-    ],
-    "fallback_lead": [
-      "sol"
-    ],
-    "monitor": [
-      "go_flash",
-      "zen_flash"
-    ],
+    "small_ticket_lead": ["local_qwen", "go_flash", "zen_flash", "sol"],
+    "normal_ticket_lead": ["go_kimi", "go_flash", "zen_flash", "sol", "claude_opus"],
+    "overflow_lead": ["go_flash", "zen_flash", "sol", "claude_opus"],
+    "fallback_lead": ["sol"],
+    "monitor": ["go_flash", "zen_flash"],
     "head": {
       "source": "Use each Head's current Orca model and effort for that chat. Inherit its existing provider default when the chat has no explicit selection."
     }
