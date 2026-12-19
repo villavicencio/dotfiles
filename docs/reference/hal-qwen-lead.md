@@ -18,7 +18,8 @@ capacity against a caller that bypasses it.
    ```
 
 2. Check the exact returned terminal on that same environment with
-   `orca terminal read --terminal <handle> --json`. If the launcher says
+   `orca terminal read --environment <hal-environment> --terminal <handle> --json`.
+   If the launcher says
    `Qwen Lead slot busy` (exit 75), skip local immediately and use the normal
    hosted OpenCode Go dispatch with an approved hosted model. If OpenCode is
    ready with the requested local model, use the existing-terminal Orca
