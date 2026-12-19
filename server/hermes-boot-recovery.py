@@ -64,6 +64,9 @@ def acknowledge(session_id, admission_ids):
 def recover(state, boot):
     if state.get("boot") == boot and state.get("complete"):
         return
+    home_override = os.environ.get("HERMES_HOME")
+    if home_override and Path(home_override).expanduser().resolve() != HERMES_HOME.resolve():
+        raise ValueError("Use a separate HOME with its own default Hermes store for testing")
     gateway = ready()
     db = (HERMES_HOME / "state.db").as_uri() + "?mode=ro"
     with closing(sqlite3.connect(db, uri=True, timeout=5)) as conn:
@@ -82,18 +85,23 @@ def recover(state, boot):
             if chosen:
                 if ready() != gateway:
                     raise RuntimeError("Hermes gateway changed; will retry")
-                acknowledge(session, chosen)
+                try:
+                    acknowledge(session, chosen)
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"Hermes session recovery deferred: {type(error).__name__}", file=sys.stderr)
             outcomes = [conn.execute(
                 "SELECT status, outcome FROM session_admissions WHERE admission_id = ?",
                 (admission_id,),
             ).fetchone() for admission_id in ids]
             if any(row is not None and row[0] == "unknown" for row in outcomes):
-                raise RuntimeError("A lost admission is still paused; will retry")
+                continue
             if ("terminal", "interrupted") in outcomes:
                 title = " ".join((group["title"] or session).split())[:240]
                 state["notices"][f"{boot}:{session}"] = title
             del groups[session]
             save(state)
+        if groups:
+            raise RuntimeError("Some lost admissions are still paused; will retry")
         state["complete"] = True
         save(state)
         print("Hermes boot recovery complete", flush=True)
@@ -134,4 +142,4 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
         # The CLI's captured output can contain session details. Keep it out of logs.
         print(f"Hermes boot recovery deferred: {type(error).__name__}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(2 if sys.argv[1:] == ["--pending"] else 1)
