@@ -118,8 +118,12 @@ claude/     Claude Code config, delivered into ~/.claude/ two different ways:
             settings.json                  → COPY-SEEDED, never symlinked (see gotchas)
 codex/      Codex global instructions — AGENTS.md symlinked to ~/.codex/AGENTS.md
             (kept short on purpose, like claude/CLAUDE.md; both point at docs/agents/)
-bin/        Repo CLI — bin/dot, bin/wt, bin/op-agent and bin/model-credit (symlinked to ~/.local/bin/)
-            bin/lib/*.py — Python helpers for doctor, bench and model-credit, deliberately NOT heredocs
+dv/         dispatch-models.json — shared Lead/monitor model routing list, linked to
+            ~/.config/dv/dispatch-models.json
+bin/        Repo CLI — bin/dot, bin/wt, bin/op-agent, bin/model-credit and bin/dispatch-model
+            (symlinked to ~/.local/bin/)
+            bin/lib/*.py — Python helpers for doctor, bench, model-credit and dispatch-model,
+            deliberately NOT heredocs
             bin/lib/cleanup-merged-branch.sh — merged-branch cleanup, sourced by agents and `wt done`
             bin/lib/delete-leftover-branch.sh — leftover local branch delete, sourced by agents
 orca.yaml   Orca's setup script for each new worktree: checks out the dotbot submodule and
@@ -286,6 +290,7 @@ Run these before committing. `bin/dot` (`~/.local/bin/dot` once installed) wraps
 | Atlas launcher (after changing `zsh/functions/atlas.sh` or `hal_console.sh`) | `ci/atlas-launcher-checks.sh` | exit 0 (local only, temp HOME, stubbed `_hal_console` and `id`, a fake `orca` on PATH; needs `jq`) |
 | Statusline ctx meter (after changing `claude/statusline-command.sh`) | `ci/statusline-checks.sh` | exit 0 (local only, temp `CLAUDE_CONFIG_DIR`, needs `jq`) |
 | Model credit (after changing `bin/model-credit` or `bin/lib/model-credit.py`) | `ci/model-credit-checks.sh` | exit 0 (local only, fixture git repos behind a fake `gh`, a file for Linear) |
+| Dispatch model lookup (after changing `bin/dispatch-model`, `bin/lib/dispatch-model.py` or `dv/dispatch-models.json`) | `ci/dispatch-model-checks.sh` | exit 0 (local only, temp `HOME`, needs `jq`) |
 
 **Dry-run must never mutate config.** `./install --dry-run` previews Dotbot directives
 without applying them. The only thing the wrapper does regardless is init the vendored

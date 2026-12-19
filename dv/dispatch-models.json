@@ -1,0 +1,87 @@
+{
+  "owner": "Head of Infrastructure",
+  "host": "hal",
+  "timezone": "America/Los_Angeles",
+  "roles": {
+    "small_ticket_lead": ["local_qwen", "go_flash", "zen_flash", "sol"],
+    "normal_ticket_lead": ["go_kimi", "go_flash", "zen_flash", "sol", "claude_opus"],
+    "overflow_lead": ["go_flash", "zen_flash", "sol", "claude_opus"],
+    "fallback_lead": ["sol"],
+    "monitor": ["go_flash", "zen_flash"],
+    "head": {
+      "source": "Use each Head's current Orca model and effort for that chat. Inherit its existing provider default when the chat has no explicit selection."
+    }
+  },
+  "models": {
+    "local_qwen": {
+      "provider": "splash",
+      "agent": "opencode",
+      "model": "splash/qwen4-35b-a3b",
+      "requires": "Eligible small ticket and acquisition of the shared Qwen slot on hal through the existing approved dispatch route. If busy or the route is unavailable, use the next eligible model."
+    },
+    "go_flash": {
+      "provider": "opencode_go",
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash"
+    },
+    "zen_flash": {
+      "provider": "opencode_zen",
+      "agent": "opencode",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "requires": "Use the free model ID exactly. If it fails, continue to the next eligible candidate."
+    },
+    "sol": {
+      "provider": "codex",
+      "agent": "codex",
+      "model": "gpt-6.2-sol"
+    },
+    "go_kimi": {
+      "provider": "opencode_go",
+      "agent": "opencode",
+      "model": "opencode-go/kimi-k3.1-pro"
+    },
+    "claude_opus": {
+      "provider": "claude",
+      "agent": "claude",
+      "model": "claude-opus-5-5"
+    },
+    "deepinfra_flash": {
+      "provider": "deepinfra",
+      "agent": "opencode",
+      "model": "deepseek-v4.1-flash"
+    }
+  },
+  "providers": {
+    "splash": {
+      "status": "available",
+      "evidence": "Model is registered on hal. Dispatch requires a healthy local route and the shared reservation."
+    },
+    "opencode_go": {
+      "status": "out",
+      "until_date": "2026-12-20",
+      "evidence": "David reported exhaustion until the weekly reset. Exact reset time unconfirmed. Confirm capacity before removing the outage."
+    },
+    "opencode_zen": {
+      "status": "available",
+      "evidence": "Free DeepSeek model returned OK from hal on 2026-12-19 PT."
+    },
+    "codex": {
+      "status": "available",
+      "evidence": "Codex is serving the Infrastructure Home turn on hal. Remaining quota unverified."
+    },
+    "claude": {
+      "status": "available",
+      "evidence": "Existing Head provider. Remaining quota unverified."
+    },
+    "deepinfra": {
+      "status": "disabled",
+      "evidence": "Listed for a later switch; not configured in the OpenCode route on hal."
+    }
+  },
+  "dispatch": [
+    "Read this file immediately before each new dispatch. Use the first eligible model whose provider is available. Skip out providers until Infrastructure verifies recovery and updates the file.",
+    "Apply existing ticket eligibility, local reservation, and explicit owner overrides. Preserve the dedicated MergeWren review route. If no eligible candidate is available, report the blocker.",
+    "Available means selectable based on current evidence. It does not guarantee remaining quota. A missing limit reading is unknown. Share any confirmed limit or reset evidence with Head of Infrastructure."
+  ],
+  "updated_date": "2026-12-19"
+}

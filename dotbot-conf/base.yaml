@@ -29,6 +29,7 @@
     - ~/.config
     - ~/.config/zsh
     - ~/.config/btop
+    - ~/.config/dv
     - ~/.config/git
     - ~/.config/lazygit
     - ~/.config/tmux
@@ -104,6 +105,9 @@
     ~/.config/git/gitignore: git/gitignore
     ~/.config/git/gitattributes: git/gitattributes
     ~/.config/btop/btop.conf: btop/btop.conf
+    ~/.config/dv/dispatch-models.json:
+      path: dv/dispatch-models.json
+      backup: true
     ~/.config/lazygit/config.yml: lazygit/config.yml
     ~/.config/tmux/tmux.conf: tmux/tmux.conf
     ~/.config/tmux/tmux.general.conf: tmux/tmux.general.conf
@@ -127,6 +131,7 @@
     ~/.local/bin/wt: bin/wt
     ~/.local/bin/op-agent: bin/op-agent
     ~/.local/bin/model-credit: bin/model-credit
+    ~/.local/bin/dispatch-model: bin/dispatch-model
     # Whole-directory link: the tracked NvChad v2.5 config IS ~/.config/nvim.
     # Created here (before the shell block below runs install_nvim.sh) so the
     # headless plugin bootstrap has a config to load. The `if` skips (not fails)
