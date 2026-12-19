@@ -47,7 +47,9 @@ and project folder were removed separately. The notes below are about Atlas and 
     Studio serves 2 requests at a time. A Syd call during a hal-bench speed run skews its numbers.
 - **LM Studio API tokens are made only in the GUI.** `lms` has no token command, and LM Studio's
   docs describe only Developer → Server Settings → Manage Tokens. On hal, use the app
-  (`/Applications/LM Studio.app`) over Screen Sharing as `hal`. The token store,
+  (`/Applications/LM Studio.app`) over Screen Sharing as `david`, which runs LM Studio since
+  VIL-1811. `hal`'s copy is the rollback and keeps the tokens it had at the move, so revoke a
+  token there too before any rollback. The token store,
   `~/.lmstudio/.internal/permissions-store.json`, keeps SHA-512 hashes and labels (`atlas`,
   `david`, `hal-pilot-worker`); don't hand-edit it.
 - **Both step aside for a Hermes wrapper of the same name.** `hermes profile alias <profile>

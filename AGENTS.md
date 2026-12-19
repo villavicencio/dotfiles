@@ -73,7 +73,7 @@ by `install.ps1` (PowerShell, not Dotbot).
 |---|---|---|---|
 | personal | macOS Tahoe | M-series | Primary, source of truth |
 | work | macOS Sequoia | M-series | corporate-managed |
-| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `hal` (see "Server profile (`hal`)") |
+| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `david` (see "Server profile (`hal`)") |
 | gaming-pc | Windows 11 Pro | Ryzen 7 5800X / RTX 3070 | Gaming; `install.ps1` + `windows/` |
 | gaming-pc WSL | Ubuntu 26.04 LTS (WSL 2) | same PC | Linux layer; separate clone inside WSL |
 
@@ -397,9 +397,11 @@ without running it. Details: "System tweaks" in `docs/reference/windows.md`.
 
 ### Server profile (`hal`)
 
-`DOTFILES_PROFILE=server ./install` sets up `hal`, the headless Mac mini. It runs as the
-standard account `hal` (no sudo; it owns Homebrew at `/opt/homebrew`), and `--dry-run`
-previews it. In short:
+`DOTFILES_PROFILE=server ./install` sets up `hal`, the headless Mac mini. It runs as
+`david`, which owns Homebrew at `$BREW_PREFIX` and runs hal's services since VIL-1811
+(2026-12-17). The old `hal` account keeps rollback copies until VIL-1815, and its OrbStack and
+Orca server still run (see "Services under `david`" in `docs/reference/install-and-server.md`).
+`--dry-run` previews it. In short:
 - `base.yaml` runs with `--except clean`, then `server.yaml` runs in place of `darwin.yaml`.
 - Packages come from `brew/Brewfile.server` (formulae plus allowlisted casks (vercel, 1password-cli and raycast)), with
   no upgrades and no Homebrew bootstrap.
@@ -411,7 +413,7 @@ previews it. In short:
 Verify with `ci/server-profile-checks.sh static`. The full write-up (layers, overlays,
 `~/.zshenv` backup, CI's `macos-server` job) is in `docs/reference/install-and-server.md`.
 
-A Claude or Codex session that runs its own SSH commands as `hal` uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher opens Orca's `hal-svc` environment and runs Atlas as `david`, with no `sudo` (VIL-1812). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in "Reaching hal as `hal`" in `docs/reference/install-and-server.md` (VIL-700).
+The `hal` login is disabled since 2026-12-17 (VIL-1811). A Claude or Codex session on hal runs as `david` and needs no SSH; from the personal Mac it reaches hal as `david` with `ssh hal`. Never `hal-as-hal` (the disabled login), `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher opens Orca's `hal-svc` environment and runs Atlas as `david`, with no `sudo` (VIL-1812). `hal-as-hal`, the old route to the `hal` account, is kept only for a rollback that re-enables that login; its keys and setup are in "Reaching hal as `hal`" in `docs/reference/install-and-server.md` (VIL-700).
 
 Once VIL-700's move is complete on hal (its `relink` step, run as `hal` with `DOTFILES_DRY_RUN=1`, says `done already`), `hal`'s dotfiles links point into `david`'s clone. Pull it as `david` (`ssh hal`); don't run git in it as `hal`, and don't give `hal` a `safe.directory` entry for it; don't run `./install` as `hal` from it until VIL-736. The steps, Atlas's hourly check and recovery are in "One dotfiles clone on hal" in `docs/reference/install-and-server.md`.
 

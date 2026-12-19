@@ -6,7 +6,7 @@ This repo is the single source of truth for two Macs, a headless Mac mini server
 |---|---|---|---|
 | personal | macOS Tahoe | M-series | Primary, source of truth |
 | work | macOS Sequoia | M-series | corporate-managed |
-| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `hal` (`docs/reference/install-and-server.md`) |
+| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `david` (`docs/reference/install-and-server.md`) |
 | gaming-pc | Windows 11 Pro | Ryzen 7 5800X / RTX 3070 | Gaming; set up by `install.ps1`, not Dotbot (`docs/reference/windows.md`) |
 | gaming-pc WSL | Ubuntu 26.04 LTS (WSL 2) | same PC | The Linux layer; a separate clone inside WSL (`docs/reference/wsl-linux.md`). Same release as CI's Linux leg (VIL-154) |
 
@@ -59,7 +59,7 @@ Each line is a rule; the file in parentheses has the why, the history and the ex
 - Topgrade from an agent shell has no TTY, so a cask's sudo fails. Touch ID for sudo is a manual root step (`docs/reference/tooling.md`).
 - `topgrade/topgrade.toml` skips steps via `[misc] disable` with exact variant names; `vim` stays disabled.
 - Windows: adding or removing a link in `install.ps1` means updating CI's `EXPECTED_LINKS`; never run `python3` in a Windows install step (`docs/reference/windows.md`).
-- A Claude or Codex session that runs its own SSH commands as `hal` on hal uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher opens Orca's `hal-svc` environment and runs Atlas as `david`, with no `sudo` (VIL-1812). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in `docs/reference/install-and-server.md`, "Reaching hal as `hal`" (VIL-700).
+- The `hal` login is disabled since 2026-12-17 (VIL-1811). A Claude or Codex session on hal runs as `david` and needs no SSH; from the personal Mac it reaches hal as `david` with `ssh hal`. Never `hal-as-hal` (the disabled login), `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher opens Orca's `hal-svc` environment and runs Atlas as `david`, with no `sudo` (VIL-1812). `hal-as-hal`, the old route to the `hal` account, is kept only for a rollback that re-enables that login; its keys and setup are in `docs/reference/install-and-server.md`, "Reaching hal as `hal`" (VIL-700).
 - hal's dotfiles: once VIL-700's move is complete (its `relink` step, run as `hal` with `DOTFILES_DRY_RUN=1`, says `done already`), `hal`'s links point into `david`'s clone. Pull it as `david` (`ssh hal`); don't run git in it as `hal`, and don't give `hal` a `safe.directory` entry for it; don't run `./install` as `hal` from it until VIL-736. The steps, Atlas's hourly check and recovery: `docs/reference/install-and-server.md`, "One dotfiles clone on hal".
 - The hal overnight pilot runner (VIL-396) lives in the private repo `villavicencio/hal-pilot`, cloned on hal as `david` at `~/Projects/hal-pilot`, not here (VIL-515).
 - Orca Bots (a dated map of the docs; re-fetch before acting on it): `docs/reference/orca-bots.md`.

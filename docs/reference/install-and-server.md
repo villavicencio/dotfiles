@@ -22,8 +22,9 @@ On Windows, `install.ps1` replaces all of the above — see `docs/reference/wind
 ## Server profile (`hal`)
 
 `DOTFILES_PROFILE=server ./install` sets up `hal`, a headless Mac mini (macOS 27, Apple
-Silicon) reached only over SSH. It runs as the standard account `hal`, which has no sudo and
-owns Homebrew at `/opt/homebrew`. An unset profile or `desk` is the normal install. Any other
+Silicon) reached only over SSH. It runs as `david`, which owns Homebrew at `$BREW_PREFIX`
+and runs hal's services ("Services under `david`", below). Until VIL-1811 (2026-12-17) it ran
+as the standard account `hal`, which has no sudo. An unset profile or `desk` is the normal install. Any other
 value fails before Dotbot runs, and so does `server` on anything but macOS.
 `DOTFILES_PROFILE=server ./install --dry-run` previews it.
 
@@ -98,6 +99,84 @@ Verify with `ci/server-profile-checks.sh static` locally. CI's `macos-server` jo
 profile in a simulated hal home and checks the pre-existing files, the shell chain, git, and
 that no LaunchAgent was added. It also checks that a second run changes nothing.
 
+### Services under `david` (VIL-1811)
+
+Moved from `hal` on 2026-12-17 between 15:52 and 15:57 PT. MergeWren, LM Studio and the
+OrbStack watchdog are LaunchAgents in `david`'s desktop session, and the Obscura container runs in
+`david`'s OrbStack, so all of them start only once `david` is logged in. Keep `david` logged in;
+auto-login for `david` and the logout and reboot checks are VIL-1814. Homebrew moved by ownership
+only.
+
+What `hal` still holds, for rollback until VIL-1815: its MergeWren and LM Studio LaunchAgents,
+disabled (`launchctl disable`), with their plists, data and sign-ins in place; the Obscura
+container, stopped but not removed; and its OrbStack runtime and `dev.hal.container-watchdog`,
+which still run. `hal`'s Orca server and `opencode serve` also still run (VIL-1810).
+
+| Service | Under `david` | Data and sign-ins | `hal`'s rollback copy |
+|---|---|---|---|
+| MergeWren watcher and console | `com.mergewren.watch` (`watch --send`) and `com.mergewren.console` (127.0.0.1:9130, the tailnet-only Tailscale route on 8444) from `~/Projects/review-stack` | `var/` copied with the watcher idle; `main` fast-forwarded from `hal`'s clone, which can sit ahead of GitHub by the watcher's ledger commits; `CODEX_HOME=~/.codex-mergewren` and `~/.codex-local-review`, each a fresh Codex sign-in; `gh`; pinned `gitleaks`, `shellcheck`, `actionlint` and `ocr` in `~/.local/bin` | Both labels disabled; `hal`'s `$HOME/Projects/review-stack` and its `var/` untouched |
+| LM Studio | `dev.hal.lmstudio`, rendered from `server/dev.hal.lmstudio.plist.in`, running `~/bin/lms-up.sh` (`*:1234`) | `~/.lmstudio` copied from `hal`, with `hal`'s home directory replaced by `david`'s in its settings, indexes and two backend venvs; models stay in `/Users/Shared/models` (group `hal-ai`); API tokens unchanged | Label disabled, daemon down |
+| OrbStack and Obscura | OrbStack started headless (`orbctl start`); `dev.hal.container-watchdog` restarts it; container `browse-gateway-http` on 127.0.0.1:8080, created by browse-gateway's `scripts/deploy/launch-http.sh` with `~/browse-gateway-deploy.env` | Same image id, loaded from `hal`'s OrbStack; `~/vault` and `~/.hermes/.openclaw-shim/{.browse-gateway-env,consumers.json}` copied owner-only, with the vault path line rewritten | Container stopped, not removed; `hal`'s OrbStack still runs |
+| Homebrew | `$BREW_PREFIX` owned by `david:staff` | — | Ownership back to `hal` (below) |
+
+**Rollback**, one service at a time. The `hal` login is disabled since 2026-12-17, so an admin
+re-enables it first. `hal` must then have a desktop session (`who | grep console` lists it),
+since its jobs are LaunchAgents in `gui/<hal uid>`.
+
+1. Stop `david`'s copy so it can't start again. For each label, as `david`:
+   `launchctl disable gui/$(id -u)/<label>`, then `launchctl bootout gui/$(id -u)/<label>`, then
+   wait until `launchctl print gui/$(id -u)/<label>` exits 113 (gone), as `bounce` does in
+   "Reload the LaunchAgent" below.
+   - MergeWren: first `review-stack watch wait --idle` in `~/Projects/review-stack`, then both
+     labels.
+   - LM Studio: the job abandons its process group, so `bootout` leaves the daemon on port 1234.
+     Drain requests, then run `~/.lmstudio/bin/lms daemon down` as `david`, and check port 1234
+     has no listener.
+   - Obscura: `docker stop browse-gateway-http` in `david`'s OrbStack.
+2. Copy back what `david`'s copy wrote, with both copies stopped.
+   - MergeWren: as `david`,
+     `git -C ~/Projects/review-stack bundle create /Users/Shared/review-stack-main.bundle main`.
+     As `hal`, in its clean `main`:
+     `git fetch /Users/Shared/review-stack-main.bundle main && git merge --ff-only FETCH_HEAD`,
+     then check `git rev-parse HEAD` equals `david`'s `git -C ~/Projects/review-stack rev-parse main`.
+     Then, as `david`,
+     `rsync -a --delete ~/Projects/review-stack/var/ hal-as-hal:Projects/review-stack/var/`.
+   - Obscura: copy new vault entries back.
+   - LM Studio: the token store keeps only hashes, and a revoked token leaves no entry to copy,
+     so replace `hal`'s whole store, never edit it. Keep a backup of `hal`'s
+     `~/.lmstudio/.internal/permissions-store.json`, then put `david`'s copy of that file in its
+     place. After step 3, check that a token revoked under `david` gets 401 from the rollback
+     server before anything relies on it.
+3. As `hal`, at its desktop session or over `ssh hal-as-hal` once the login is re-enabled:
+   `launchctl enable gui/$(id -u)/<label>` and
+   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`, or
+   `docker start browse-gateway-http` in `hal`'s OrbStack.
+4. Check health as in the switch: the watcher's heartbeat advances, `lms ps` lists 35B,
+   Atlas's Obscura MCP test lists its tools.
+
+Homebrew rolls back by an admin, from a fresh shell: no variable needs to be set first. Save the
+block to a file and run it with `bash`. It asks `brew` for the prefix through `david`'s login
+shell, which sets Homebrew up, so nothing names a prefix by hand. It stops unless the prefix
+holds `brew` and every entry under it belongs to `david` or `hal`. Then it changes ownership
+under the prefix only, never its parent, and checks that nothing is left:
+
+```bash
+set -u
+BREW_PREFIX=${BREW_PREFIX:-$(sudo -u david -i brew --prefix 2>/dev/null)}
+[ -n "$BREW_PREFIX" ] && [ -x "$BREW_PREFIX/bin/brew" ] || { echo "no Homebrew prefix found; set BREW_PREFIX" >&2; exit 1; }
+other=$(sudo find "$BREW_PREFIX" -xdev ! -user david ! -user hal -print -quit)
+[ -z "$other" ] || { echo "owned by neither david nor hal: $other; nothing changed" >&2; exit 1; }
+sudo chown -R hal "$BREW_PREFIX"
+left=$(sudo find "$BREW_PREFIX" -xdev ! -user hal -print -quit)
+[ -z "$left" ] || { echo "not yet hal's: $left; run the block again" >&2; exit 1; }
+echo "all of $BREW_PREFIX now belongs to hal"
+```
+
+A run cut short leaves a mix of `david` and `hal` under the prefix. The check allows that mix, so
+running the block again finishes the job. Checked on hal on 2026-12-17 with `BREW_PREFIX` unset,
+`david`'s login shell standing in for `sudo -u david -i` and `echo` in place of `sudo chown`: it
+picks hal's Homebrew prefix and not its parent, and changes nothing.
+
 ### LM Studio start-up files on hal (VIL-1065)
 
 Three files decide which LM Studio models hal keeps in memory. They run from outside this
@@ -106,7 +185,7 @@ holds a copy of each (the plists as they ran on 2026-12-13; the script as change
 
 | Tracked file | Live path on hal | Notes |
 |---|---|---|
-| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `hal`) | The tracked copy is what hal should run. It uses `$HOME`. |
+| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `david`; `hal` before VIL-1811) | The tracked copy is what hal should run. It uses `$HOME`. |
 | `server/dev.hal.lmstudio.plist.in` | `/Users/<account>/Library/LaunchAgents/dev.hal.lmstudio.plist` | Template: `@HOME@` and `@BREW_PREFIX@` stand for the home directory and Homebrew prefix. |
 | `server/dev.hal.wired-limit.plist` | `/Library/LaunchDaemons/dev.hal.wired-limit.plist` | Byte for byte. It has no path to fill in. |
 
@@ -116,7 +195,7 @@ loads nothing, and `DOTFILES_DRY_RUN=1` stops `--out` writing. It exits non-zero
 argument or a failed write; `--help` lists the rules.
 
 To compare a tracked file with hal's live one, render it and `cmp` the result against the
-live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/<account>` (account `hal`) and
+live file. Rendered with `HOME=/Users/<account>` (account `david`, or `hal` for its disabled copy) and
 `BREW_PREFIX` set to hal's Homebrew prefix, the output is byte-identical to the live plists.
 `server/lms-up.sh` was byte-identical to the live script when it was first tracked
 (2026-12-13). The tracked copy is what hal should run. A `cmp` difference is drift made on
@@ -137,14 +216,14 @@ results" below.
    earlier backup, and check it: `BAK=$(mktemp ~/bin/lms-up.sh.bak.XXXXXX)`, then
    `cp -p ~/bin/lms-up.sh "$BAK" && cmp ~/bin/lms-up.sh "$BAK"` (no output). Note `$BAK`.
 2. Write the merged file, from `git show origin/master:server/lms-up.sh` in a dotfiles clone
-   (as `david`, since `hal` doesn't run git there; see "One dotfiles clone on hal"), to a
-   path `hal` can read. Copy it to `~/bin/lms-up.sh.new`, not over the live file.
+   (as `david`; see "One dotfiles clone on hal"). Copy it to `~/bin/lms-up.sh.new`, not over
+   the live file.
 3. On the staged copy, run `chmod 755 ~/bin/lms-up.sh.new`, `bash -n ~/bin/lms-up.sh.new`
    and `cmp` against the merged file (no output from either). If a check fails, delete the
    staged copy and stop; the live file is untouched.
 4. Rename it into place: `mv ~/bin/lms-up.sh.new ~/bin/lms-up.sh`.
 
-There is no reload. The script runs only when the LaunchAgent starts (at the next login of `hal`'s
+There is no reload. The script runs only when the LaunchAgent starts (at the next login of `david`'s
 console session, or when David kickstarts it), so the deploy changes nothing in the running
 server. A 27B instance pinned by the old script
 stays loaded, and keeps its old identifier and settings, until it is unloaded. (On
@@ -181,12 +260,13 @@ Which account does which step:
   `git -C ~/Projects/Personal/dotfiles pull --ff-only`. Note the commit
   (`git -C ~/Projects/Personal/dotfiles rev-parse --short HEAD`) and check it holds the change
   being deployed. `hal` reads the same clone: `~/.config/zsh/.zshrc` on hal links into it.
-- The LaunchAgent script runs as `hal` over `ssh hal-as-hal`. hal's environment already sets
+- The LaunchAgent script runs as `david` (`ssh hal`), which runs LM Studio since VIL-1811.
+  Run as `hal`, it would change only the disabled rollback copy. hal's environment already sets
   `BREW_PREFIX` (the render stops without it, before anything live changes).
 - The LaunchDaemon script runs as `admin` on hal, by David. It needs `sudo`, which agents
   don't have.
 
-**Reload the LaunchAgent (as `hal`).** Save the script to a file on hal and run it with
+**Reload the LaunchAgent (as `david`).** Save the script to a file on hal and run it with
 `bash`. It stops at the first failed step. Nothing live changes until the staged plist
 passes `plutil -lint` and the backup passes `cmp`. A failure after that point restores the
 backup and runs the same checks on it.
@@ -368,7 +448,7 @@ if restore; then echo "rolled back: the old plist is loaded and passes the check
 exit 2
 ```
 
-After the daemon reload, run `~/.lmstudio/bin/lms ps` as `hal` and check it still lists 35B.
+After the daemon reload, run `~/.lmstudio/bin/lms ps` as `david` and check it still lists 35B.
 The daemon doesn't touch LM Studio, which is why its script makes no `lms` call.
 
 **Failure paths the scripts close.**
@@ -569,7 +649,12 @@ to 2026-12-15 08:42:08 PT (16:42:08 UTC). Re-read from the log on 2026-12-15 09:
 
 #### Console sessions
 
-`who | grep console` on hal lists only `hal` (read 2026-12-15 09:06 PT). These accounts are
+Since VIL-1811 (2026-12-17) LM Studio, MergeWren and Obscura run in `david`'s desktop session,
+so `david` stays logged in, and logging it out stops them. The logout and reboot checks, and
+switching auto-login to `david`, are VIL-1814. The table below is the policy before that move,
+kept as the record of VIL-539.
+
+`who | grep console` on hal lists only `hal` (read 2026-12-15 09:06 PT). These accounts were
 decided:
 
 | Account | Console session | Reason |
@@ -630,9 +715,18 @@ This uses the running LM Studio server and does not rerun the startup script.
 
 ### Reaching hal as `hal` (VIL-700)
 
-`hal` is the service account LM Studio and MergeWren run in (Atlas moved to `david` on
-2026-12-17, VIL-1812). Treat it as production. These SSH aliases reach hal as `david` or
-`hal`. They are machine-local, not tracked (`docs/reference/shell-and-path.md`): all of them
+`hal` was the service account. Atlas moved to `david` on 2026-12-17 (VIL-1812), and MergeWren,
+LM Studio, OrbStack and Obscura followed the same day (VIL-1811). `hal` keeps disabled
+LaunchAgents and a stopped Obscura container for rollback, and its OrbStack runtime, watchdog
+and Orca server still run ("Services under `david`", above). Treat it as production until
+VIL-1815 retires it.
+
+**Since 2026-12-17 the `hal` login is disabled.** `hal-as-hal` and `hal-orca` no longer connect.
+A session on hal runs as `david` and needs no SSH. From the personal Mac, reach hal as `david`
+with `ssh hal`. The aliases and setup steps below are kept as the VIL-700 record and for a
+rollback, which first needs an admin to re-enable the login.
+
+These SSH aliases reach hal as `david` or `hal`. They are machine-local, not tracked (`docs/reference/shell-and-path.md`): all of them
 in the personal Mac's `~/.ssh/config`, and `hal-as-hal` also in `david`'s `~/.ssh/config` on
 hal:
 
@@ -655,9 +749,13 @@ tabs log in as `david` and run Atlas's tmux session as `david`, with no `sudo`
 
 Rules:
 
-- A Claude or Codex session that runs its own SSH commands as `hal` uses `hal-as-hal`, on the
-  Mac and on hal alike. Never `hal-orca`, which is Orca's key, and never `hal-svc`, which
-  needs David's password.
+- A Claude or Codex session reaches hal as `david`: locally on hal, or with `ssh hal` from the
+  Mac. While the `hal` login is disabled, no new session or SSH login runs as `hal`. Services
+  already running as `hal` (its OrbStack, watchdog, Orca server and `opencode serve`) stay live
+  until VIL-1815, so treat the account as production. Before the login was disabled (and in a
+  rollback that re-enables it), a session that ran its own SSH commands as `hal` used
+  `hal-as-hal`.
+  Never `hal-orca`, which is Orca's key, and never `hal-svc`, which needs David's password.
 - David's `atlas` launcher opens an Orca tab on the `hal-svc` environment, which logs in as
   `david`, and runs Atlas there as `david` with no `sudo` (`zsh/functions/atlas.sh`,
   `docs/reference/hermes-commands.md`; VIL-1812).
@@ -874,7 +972,8 @@ the key opens nothing.
 second part moves `hal` onto `david`'s clone, so one pull as `david` updates both accounts.
 Nothing changes on hal until the steps below are run. Until then, pull both clones:
 `ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'` and
-`ssh hal-as-hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`.
+`ssh hal-as-hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`. Since the `hal` login was
+disabled (2026-12-17), only the pull as `david` applies.
 
 After the move:
 
