@@ -986,3 +986,25 @@ move doesn't stop one.
 - Step 1: nothing to undo.
 
 After changing any of the three scripts, run `ci/hal-shared-clone-checks.sh`.
+
+### Hermes turns interrupted by a host reboot
+
+On hal the `dev.hal.hermes-boot-recovery` LaunchAgent runs as david. It waits for the
+default Hermes gateway and its session store to be ready on the new boot. It queries
+the admissions database read-only and acknowledges only `unknown` admissions from
+older gateway owners, using `hermes sessions discard --yes` with explicit admission
+IDs. The discarded input is never replayed. Started, queued and already settled
+admissions are left alone.
+
+The completion stamp and pending notices live in the owner-only
+`~/.local/state/hal-hermes-boot-recovery/` directory. The Orca automation
+“Report Hermes turns lost on hal reboot” checks for pending notices and posts each
+affected session title to Infrastructure Home, asking David to resend his last
+request. If a post is delayed, the notice remains on disk. A boot with no recoveries
+has no notice to send.
+
+For the next authorized reboot, check the job's exit and run
+`/usr/bin/python3 ~/.local/bin/hal-hermes-boot-recovery.py --verified` from the
+post-boot check. Successful verification means the recovery pass finished on the
+current boot. Use an isolated Hermes profile or a synthetic admissions store to
+test the lost-turn branch without interrupting a live Atlas turn.
