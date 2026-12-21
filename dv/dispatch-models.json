@@ -57,9 +57,8 @@
       "evidence": "Model is registered on hal. Dispatch requires a healthy local route and the shared reservation."
     },
     "opencode_go": {
-      "status": "out",
-      "until_date": "2026-12-20",
-      "evidence": "David reported exhaustion until the weekly reset. Exact reset time unconfirmed. Confirm capacity before removing the outage."
+      "status": "available",
+      "evidence": "OpenCode usage-limits reading on hal at 2026-12-20 16:15 PT (opencode api GET /api/experimental/usage/limits): weekly 0% not limited, 5-hour 0%, monthly 53%. Weekly limit reset confirmed."
     },
     "opencode_zen": {
       "status": "available",
@@ -83,5 +82,5 @@
     "Apply existing ticket eligibility, local reservation, and explicit owner overrides. Preserve the dedicated MergeWren review route. If no eligible candidate is available, report the blocker.",
     "Available means selectable based on current evidence. It does not guarantee remaining quota. A missing limit reading is unknown. Share any confirmed limit or reset evidence with Head of Infrastructure."
   ],
-  "updated_date": "2026-12-19"
+  "updated_date": "2026-12-20"
 }
