@@ -203,6 +203,15 @@ state "$T" "$B" "$(comment 1 villavicencio "$A" "$MERGEABLE")" "$(new_marker 2 v
 check "old and new markers count as distinct heads" '[ $RC = 0 ] && grep -qx "ROUND 2" "$T/err"'
 state "$T" "$A" "$(comment 1 villavicencio "$A" "$PLACEHOLDER")" "$(new_marker 2 villavicencio "$A" "$MERGEABLE")"; run
 check "old and new markers for the same head count as one round" '[ $RC = 0 ] && grep -qx "ROUND 1" "$T/err"'
+state "$T" "$A" \
+  "$(new_marker 1 villavicencio "$A" "$MERGEABLE")" \
+  "$(new_marker 2 villavicencio "${B%?}" "$MERGEABLE")" \
+  "$(new_marker 3 villavicencio "${B}a" "$MERGEABLE")" \
+  "$(new_marker 4 villavicencio "$(printf '%s' "$B" | tr a-f A-F)" "$MERGEABLE")" \
+  "$(new_marker 5 villavicencio "$A" "$MERGEABLE" | jq --arg h "$A" '.body |= sub("head=" + $h + " "; "head=" + $h + "\n")')" \
+  "$(new_marker 6 villavicencio "$A" "$MERGEABLE" | jq --arg h "$A" '.body |= sub("head=" + $h + " "; "head=" + $h + "-->")')" \
+  "$(jq -n '{id: 7, user: {login: "villavicencio"}, body: "<!-- mergewren:head=abc"}')"; run
+check "malformed new markers are ignored and keep ROUND 1" '[ $RC = 0 ] && grep -qx "ROUND 1" "$T/err" && grep -q "run=r1" "$T/out"'
 done_
 
 echo "$SH: $pass passed, $fail failed"
