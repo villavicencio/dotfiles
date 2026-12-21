@@ -189,5 +189,21 @@ state "$T" "$D" "$first" "$second" "$third" "$(comment 4 villavicencio "$D" "$IN
 check "incomplete round 4 still returns 5" '[ $RC = 5 ] && grep -q "^NO VERDICT:" "$T/err" && ! grep -q "FIX-ROUND BUDGET" "$T/err"'
 done_
 
+echo "12. New mergewren:head= marker"
+f0=$fail; setup
+new_marker() { comment "$1" "$2" "$3" "$4" | jq '.body |= sub("^<!-- review-stack:head="; "<!-- mergewren:head=")'; }
+state "$T" "$A" "$(new_marker 1 villavicencio "$A" "$MERGEABLE")"; run
+check "new marker returns 0" '[ $RC = 0 ]'
+check "prints the comment" 'grep -q "head=$A" "$T/out" && grep -qF "$MERGEABLE" "$T/out"'
+state "$T" "$A" "$(new_marker 1 someone-else "$A" "$MERGEABLE")"; run 0
+check "another author's new marker is ignored (PENDING)" '[ $RC = 2 ]'
+state "$T" "$A" "$(new_marker 1 villavicencio "$A" "$MERGEABLE" | jq '.body |= ("Quoted review:\n" + .)')"; run 0
+check "quoted new marker is ignored (PENDING)" '[ $RC = 2 ]'
+state "$T" "$B" "$(comment 1 villavicencio "$A" "$MERGEABLE")" "$(new_marker 2 villavicencio "$B" "$MERGEABLE")"; run
+check "old and new markers count as distinct heads" '[ $RC = 0 ] && grep -qx "ROUND 2" "$T/err"'
+state "$T" "$A" "$(comment 1 villavicencio "$A" "$PLACEHOLDER")" "$(new_marker 2 villavicencio "$A" "$MERGEABLE")"; run
+check "old and new markers for the same head count as one round" '[ $RC = 0 ] && grep -qx "ROUND 1" "$T/err"'
+done_
+
 echo "$SH: $pass passed, $fail failed"
 [ "$fail" = 0 ]

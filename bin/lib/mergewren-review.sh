@@ -17,7 +17,8 @@
 # the comment printed, on the fourth or later reviewed head with a non-mergeable verdict
 # (FIX-ROUND BUDGET REACHED: bring David the open findings; don't start another fix round).
 # On stderr it also prints "ROUND <n>", the number of distinct heads MergeWren has reviewed on
-# the PR (comments from David's account starting with the review-stack:head= marker), and on a
+# the PR (comments from David's account starting with the review-stack:head= or
+# mergewren:head= marker), and on a
 # third reviewed head with a non-mergeable verdict the THIRD FIX ROUND notice, still returning 0.
 # The fix-round rules behind those lines are in docs/agents/code-review.md, "Fix rounds".
 mergewren_review() {
@@ -38,9 +39,12 @@ mergewren_review() {
     # MergeWren posts from David's account, and its comment starts with the marker, so a
     # comment that only quotes the marker doesn't count. The REST list is paged in full.
     reviews=$(gh api --paginate "repos/$R/issues/$N/comments?per_page=100" --jq '.[]
-      | select(.user.login == "villavicencio" and (.body | startswith("<!-- review-stack:head=")))
-      | (.body | split(" ")[1] | ltrimstr("review-stack:head=")) as $head
-      | select(($head | test("^[0-9a-f]{40}$")) and (.body | startswith("<!-- review-stack:head=\($head) ")))
+      | select(.user.login == "villavicencio")
+      | (if (.body | startswith("<!-- review-stack:head=")) then "review-stack:head="
+         elif (.body | startswith("<!-- mergewren:head=")) then "mergewren:head="
+         else empty end) as $prefix
+      | (.body | split(" ")[1] // "" | ltrimstr($prefix)) as $head
+      | select(($head | test("\\A[0-9a-f]{40}\\z")) and (.body | startswith("<!-- \($prefix)\($head) ")))
       | "\($head) \(.id)"') || { echo "ERROR: listing PR $N's comments failed" >&2; return 1; }
     # Count across all pages and use the latest comment for the current head.
     selection=$(printf '%s\n' "$reviews" | awk -v head="$h" '
