@@ -9,7 +9,7 @@ from pathlib import Path
 
 LIST = Path(os.environ.get("DISPATCH_MODEL_FILE") or Path(__file__).resolve().parents[2] / "dv/dispatch-models.json")
 STATE = Path.home() / ".local/state/dv/provider-status.json"
-USAGE = "usage: dispatch-model <role> | dispatch-model mark-out <provider> --reason '<text>'"
+USAGE = "usage: dispatch-model <role> [--skip <model-key>]... | dispatch-model mark-out <provider> --reason '<text>'"
 
 def die(message):
     sys.exit(f"dispatch-model: {message}")
@@ -30,13 +30,21 @@ def provider_status(provider, data, state):
         return entry.get("status") if isinstance(entry, dict) else None
     return data.get("providers", {}).get(provider, {}).get("status")
 
-def lookup(role):
+def lookup(role, skip=()):
     data, state = load(LIST), load(STATE, missing_ok=True)
     names = data.get("roles", {}).get(role)
     if not isinstance(names, list):
         die(f"unknown role: {role}")
+    models = data.get("models", {})
+    if not isinstance(models, dict):
+        die("invalid models map")
+    for key in skip:
+        if key not in models:
+            die(f"unknown model: {key}")
     for name in names:
-        model = data.get("models", {}).get(name)
+        if name in skip:
+            continue
+        model = models.get(name)
         if not isinstance(model, dict) or any(
             not isinstance(model.get(key), str) or not model[key] for key in ("agent", "model", "provider")
         ):
@@ -83,8 +91,14 @@ def main():
         print(USAGE)
     elif args and args[0] == "mark-out":
         mark_out(args[1:])
-    elif len(args) == 1:
-        lookup(args[0])
+    elif args:
+        role, rest = args[0], args[1:]
+        skip = []
+        for i in range(0, len(rest), 2):
+            if i + 1 >= len(rest) or rest[i] != "--skip":
+                die(USAGE)
+            skip.append(rest[i + 1])
+        lookup(role, skip)
     else:
         die(USAGE)
 

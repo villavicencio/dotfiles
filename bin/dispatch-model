@@ -3,7 +3,7 @@
 # dispatch-model — pick the first available model for a dispatch role, or mark a provider out.
 # Symlinked to ~/.local/bin/dispatch-model.
 #
-#   dispatch-model <role>
+#   dispatch-model <role> [--skip <model-key>]...
 #   dispatch-model mark-out <provider> --reason '<text>'
 #
 # Reads dv/dispatch-models.json and overlays ~/.local/state/dv/provider-status.json.
