@@ -630,17 +630,38 @@ This uses the running LM Studio server and does not rerun the startup script.
 
 ### OpenCode phone route on hal (VIL-1724)
 
-The iPhone OpenCode app reaches `https://hal.tail31dc0a.ts.net:8445` through Tailscale Serve, tailnet only (never Funnel). Serve proxies to OpenCode's background service on loopback; that service can choose a new port after a restart.
+Tailscale Serve proxies port 8445 to OpenCode's authenticated background service on
+loopback. The GUI LaunchAgent requires hal's automatic login as `david`, as used by
+the Hermes boot recovery job. Verify the console owner with `stat -f %Su /dev/console`.
+Keep the session logged in and lock the screen when unattended. If the session is
+logged out, log in as `david` to restore the agent.
 
-`server/opencode-route.sh` waits up to five minutes for `opencode service status` to report a loopback URL, reconciles Serve's 8445 proxy with that port, then verifies both the saved proxy and an unauthenticated `/api/session` request returning 401. It appends one line to `~/Library/Logs/opencode-route.log`; it never logs raw service status, credentials, pairing links or tokens. `server/dev.hal.opencode-route.plist.in` runs it at `david`'s login and whenever OpenCode's service registration changes.
+On hal as `david`, from the main checkout, stage the LaunchAgent using hal's standard
+home and Homebrew paths, then lint it before installing. Use this substitution only
+for plain absolute paths without shell or XML metacharacters. Check that
+`launchctl print gui/$(id -u)` succeeds before changing either installed file.
 
-On hal as `david`, install or update the script and LaunchAgent from this checkout with `bash helpers/install_hal_opencode_route.sh`. `DOTFILES_DRY_RUN=1` previews the install without writing or loading anything. The installer copies the script to `~/bin/opencode-route.sh`, fills `@HOME@` and `@BREW_PREFIX@` in the plist, and loads `dev.hal.opencode-route` into `david`'s GUI domain.
+```bash
+prefix=$(brew --prefix)
+plist="$HOME/Library/LaunchAgents/dev.hal.opencode-route.plist"
+stage=$(mktemp "${plist%/*}/.opencode-route.XXXXXX")
+sed -e "s|@HOME@|$HOME|g" -e "s|@BREW_PREFIX@|$prefix|g" \
+  server/dev.hal.opencode-route.plist.in > "$stage" &&
+  plutil -lint "$stage" && install -d "$HOME/bin" "$HOME/Library/Logs" &&
+  install -m 755 server/opencode-route.sh "$HOME/bin/opencode-route.sh" &&
+  mv "$stage" "$plist"
+```
 
-Add this to hal's VIL-1814 post-reboot checks:
+If updating a loaded job, use `launchctl bootout gui/$(id -u)/dev.hal.opencode-route`
+and wait for `launchctl print` to confirm the job is absent. Load the validated plist
+with `launchctl bootstrap gui/$(id -u) "$plist"`.
 
-1. `launchctl print gui/$(id -u)/dev.hal.opencode-route` shows the job loaded with `last exit code = 0`.
-2. `tail -n 1 ~/Library/Logs/opencode-route.log` shows `result=ok`, the live port, `action=updated` or `action=unchanged`, and `http=401`.
-3. `curl -s -o /dev/null -w '%{http_code}\n' https://hal.tail31dc0a.ts.net:8445/api/session` prints `401`, proving the tailnet route reaches OpenCode with authentication still enforced.
+The job runs at login and on a service registration change. Launchd retries failed
+runs with a 30-second throttle. After reboot, check `launchctl print` for the loaded
+job and exit code 0, and check `~/Library/Logs/opencode-route.log` for a current-boot
+`result=ok` line and live port. Confirm the saved proxy matches that port and that
+`curl -q --noproxy '*' -s -o /dev/null -w '%{http_code}\n' --max-time 15 "https://$host:8445/api/session"`
+exits successfully with 401, using hal's locally resolved Tailscale name for `host`.
 
 ### Reaching hal as `hal` (VIL-700)
 
