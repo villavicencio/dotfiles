@@ -12,12 +12,13 @@ STATE="$HOME/.local/state/dv/provider-status.json"
 fail=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
-expect() { # expect <role> <model>
-  local out
-  if out=$("$DM" "$1" 2>&1) && printf '%s' "$out" | jq -e --arg m "$2" \
+expect() { # expect <role> <model> [--skip <key>...]
+  local role="$1" want="$2" out
+  shift 2
+  if out=$("$DM" "$role" "$@" 2>&1) && printf '%s' "$out" | jq -e --arg m "$want" \
       '.model == $m and (keys | sort) == ["agent", "model", "provider"]' >/dev/null; then
-    ok "$1 -> $2"
-  else bad "$1 expected $2 (got: $out)"; fi
+    ok "$role${*:+ $*} -> $want"
+  else bad "$role${*:+ $*} expected $want (got: $out)"; fi
 }
 
 git -C "$REPO" status --porcelain > "$T/status.before" || { echo "git status failed" >&2; exit 1; }
@@ -56,6 +57,24 @@ if out=$(DISPATCH_MODEL_FILE="$T/deepinfra.json" "$DM" monitor 2>&1) &&
   printf '%s' "$out" | jq -e '.provider == "opencode_zen" and .model == "opencode/deepseek-v4.1-flash-free"' >/dev/null; then
   ok "disabled deepinfra skipped"
 else bad "disabled deepinfra skipped (got: $out)"; fi
+
+# --skip excludes named models (repeatable) and rejects unknown keys or malformed flags.
+expect small_ticket_lead opencode/deepseek-v4.1-flash-free --skip local_qwen
+expect small_ticket_lead gpt-6.2-sol --skip local_qwen --skip zen_flash
+if out=$(DISPATCH_MODEL_FILE="$T/go.json" "$DM" small_ticket_lead --skip local_qwen 2>&1) &&
+  printf '%s' "$out" | jq -e '.model == "opencode-go/deepseek-v4.1-flash" and .provider == "opencode_go"' >/dev/null; then
+  ok "small_ticket_lead --skip local_qwen -> go_flash when opencode_go is available"
+else bad "small_ticket_lead --skip local_qwen with opencode_go available (got: $out)"; fi
+if out=$("$DM" small_ticket_lead --skip nonexistent 2>&1); then bad "unknown --skip key exits non-zero"
+elif printf '%s' "$out" | grep -q "unknown model: nonexistent"; then ok "unknown --skip key exits non-zero with a clear message"
+else bad "unknown --skip error message (got: $out)"; fi
+if out=$("$DM" small_ticket_lead --skip 2>&1); then bad "missing --skip value exits non-zero"
+elif printf '%s' "$out" | grep -q "usage:"; then ok "missing --skip value exits non-zero with usage"
+else bad "missing --skip error message (got: $out)"; fi
+if out=$("$DM" small_ticket_lead --skip local_qwen --skip go_flash --skip zen_flash --skip sol 2>&1); then
+  bad "all skipped exits non-zero"
+elif printf '%s' "$out" | grep -q "no available model"; then ok "all skipped exits non-zero with a clear message"
+else bad "all skipped error message (got: $out)"; fi
 
 # mark-out writes state outside the repo; the next lookup skips the provider.
 if "$DM" mark-out opencode_zen --reason test >/dev/null 2>&1 &&
