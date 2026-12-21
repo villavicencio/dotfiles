@@ -628,6 +628,20 @@ as planned, David stops the trial and waits for 27B requests to drain. Then:
 
 This uses the running LM Studio server and does not rerun the startup script.
 
+### OpenCode phone route on hal (VIL-1724)
+
+The iPhone OpenCode app reaches `https://hal.tail31dc0a.ts.net:8445` through Tailscale Serve, tailnet only (never Funnel). Serve proxies to OpenCode's background service on loopback; that service can choose a new port after a restart.
+
+`server/opencode-route.sh` waits up to five minutes for `opencode service status` to report a loopback URL, reconciles Serve's 8445 proxy with that port, then verifies both the saved proxy and an unauthenticated `/api/session` request returning 401. It appends one line to `~/Library/Logs/opencode-route.log`; it never logs raw service status, credentials, pairing links or tokens. `server/dev.hal.opencode-route.plist.in` runs it at `david`'s login and whenever OpenCode's service registration changes.
+
+On hal as `david`, install or update the script and LaunchAgent from this checkout with `bash helpers/install_hal_opencode_route.sh`. `DOTFILES_DRY_RUN=1` previews the install without writing or loading anything. The installer copies the script to `~/bin/opencode-route.sh`, fills `@HOME@` and `@BREW_PREFIX@` in the plist, and loads `dev.hal.opencode-route` into `david`'s GUI domain.
+
+Add this to hal's VIL-1814 post-reboot checks:
+
+1. `launchctl print gui/$(id -u)/dev.hal.opencode-route` shows the job loaded with `last exit code = 0`.
+2. `tail -n 1 ~/Library/Logs/opencode-route.log` shows `result=ok`, the live port, `action=updated` or `action=unchanged`, and `http=401`.
+3. `curl -s -o /dev/null -w '%{http_code}\n' https://hal.tail31dc0a.ts.net:8445/api/session` prints `401`, proving the tailnet route reaches OpenCode with authentication still enforced.
+
 ### Reaching hal as `hal` (VIL-700)
 
 `hal` is the service account LM Studio and MergeWren run in (Atlas moved to `david` on
