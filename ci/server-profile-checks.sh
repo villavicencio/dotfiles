@@ -44,7 +44,7 @@ entries() {
 # the work order. Every one must be in Brewfile.server.
 REQUIRED="starship zoxide atuin fzf eza bat git-delta neovim
 coreutils gnu-sed grep findutils gawk jq ripgrep fd tmux git gh gitleaks
-node uv syncthing util-linux tree wget curl pre-commit"
+node uv util-linux tree wget curl pre-commit"
 
 # The only casks Brewfile.server may name and the server install may add.
 ALLOWED_CASKS_RE='vercel|1password-cli|raycast'
