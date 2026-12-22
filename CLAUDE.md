@@ -86,7 +86,8 @@ docs/           Compound-engineering pipeline artifacts:
                 Also: docs/agents/ (cross-project agent procedures) and docs/reference/
                 (this repo's long write-ups, moved out of CLAUDE.md)
 ci/             CI assets (Dockerfile for install-matrix's linux leg, PSScriptAnalyzer settings for its windows leg,
-                server-profile-checks.sh for its macos-server leg; cleanup-merged-branch-checks.sh,
+                server-profile-checks.sh for its macos-server leg; hal-snapshot-checks.sh for nightly SQLite snapshots;
+                cleanup-merged-branch-checks.sh,
                 delete-leftover-branch-checks.sh, mergewren-review-checks.sh, op-agent-checks.sh, desktop-commander-remote-log-checks.sh,
                 hal-memory-pull-checks.sh and hal-shared-clone-checks.sh,
                 atlas-launcher-checks.sh,

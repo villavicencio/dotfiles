@@ -113,6 +113,45 @@ and `admin` accounts and their homes were removed on 2026-12-18.
 | OrbStack and Obscura | OrbStack started headless (`orbctl start`); `dev.hal.container-watchdog` restarts it; container `browse-gateway-http` on 127.0.0.1:8080, created by browse-gateway's `scripts/deploy/launch-http.sh` with `~/browse-gateway-deploy.env` | Same image id, loaded from the old account's OrbStack; `~/vault` and `~/.hermes/.openclaw-shim/{.browse-gateway-env,consumers.json}` copied owner-only, with the vault path line rewritten |
 | Homebrew | `$BREW_PREFIX` owned by `david:staff` | — |
 
+### Nightly SQLite snapshots
+
+`server/hal-snapshot.sh` reads `~/.config/hal-backup/databases`, copies each configured
+SQLite database with `.backup`, checks the copy with `PRAGMA integrity_check`, and only then
+renames it to `<name>-<YYYY-MM-DD>.db`. After every database succeeds, it keeps the newest
+seven dated copies of each. The snapshot folder is mode 700 and copies are mode 600. A
+missing or unreadable source fails without creating an empty database or rotating old copies.
+
+The LaunchAgent runs at 03:17 local time every day and logs to
+`~/Library/Logs/hal-snapshot.log`. `./install` does not install these files.
+
+The machine-local configuration is one `key=value` per line. Paths are absolute; repeat
+`database` for more than one source. Blank lines and lines starting with `#` are ignored.
+With no `ping_url`, the job makes no notification request.
+
+```
+snapshot_folder=/absolute/path/to/snapshots
+database=/absolute/path/to/source.db
+# ping_url=<optional notification URL>
+```
+
+Install by hand as `david`, from the merged files in `~/Projects/Personal/dotfiles`:
+
+1. Pull `master` with `git -C ~/Projects/Personal/dotfiles pull --ff-only`, then create
+   `~/bin` and `~/Library/LaunchAgents` if needed.
+2. Copy `server/hal-snapshot.sh` to `~/bin/hal-snapshot.sh` with mode 755.
+3. Create the configuration above with the machine's real paths, then `chmod 600
+   ~/.config/hal-backup/databases`.
+4. Replace each `@HOME@` in `server/dev.hal.snapshot.plist.in` with `$HOME`, write
+   `~/Library/LaunchAgents/dev.hal.snapshot.plist`, and check it with `plutil -lint`.
+5. Run `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.hal.snapshot.plist`.
+   `launchctl print gui/$(id -u)/dev.hal.snapshot` must succeed.
+6. Run it once with `launchctl kickstart gui/$(id -u)/dev.hal.snapshot`, then check the dated
+   copy with `sqlite3 <snapshot> 'PRAGMA integrity_check;'`; the expected output is `ok`.
+
+Run `ci/hal-snapshot-checks.sh` after changing the script or plist. It uses scratch
+databases in a temporary folder and a stub notification command, never the live database or
+network.
+
 ### LM Studio start-up files on hal (VIL-1065)
 
 Three files decide which LM Studio models hal keeps in memory. They run from outside this

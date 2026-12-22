@@ -279,6 +279,7 @@ Run these before committing. `bin/dot` (`~/.local/bin/dot` once installed) wraps
 | Dry-run is mutation-free | see below | 0 entries created |
 | Homebrew | `brew bundle check --file=brew/Brewfile` | satisfied |
 | Server profile | `ci/server-profile-checks.sh static` | exit 0 |
+| hal SQLite snapshots (after changing `server/hal-snapshot.sh` or its plist) | `ci/hal-snapshot-checks.sh` | exit 0 (local only, macOS, temp folders, stub notification command) |
 | Merged-branch cleanup (after changing `bin/lib/cleanup-merged-branch.sh` or `wt done`) | `ci/cleanup-merged-branch-checks.sh` | exit 0, both shells (local only, not in CI) |
 | Leftover branch delete (after changing `bin/lib/delete-leftover-branch.sh`) | `ci/delete-leftover-branch-checks.sh` | exit 0, both shells (local only, not in CI) |
 | MergeWren wait (after changing `bin/lib/mergewren-review.sh`) | `ci/mergewren-review-checks.sh` | exit 0, both shells (local only, stub `gh`) |
