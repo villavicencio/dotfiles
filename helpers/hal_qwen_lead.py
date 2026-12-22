@@ -46,7 +46,7 @@ if __name__ == "__main__":
     if socket.gethostname().partition(".")[0] != "hal" or account.pw_name != "david":
         sys.exit("Run the Qwen Lead launcher on hal as david.")
     if len(sys.argv) < 2:
-        sys.exit("Usage: hal_qwen_lead.py opencode mini --standalone --model <local-model>")
+        sys.exit("Usage: OPENCODE_CONFIG_CONTENT='{\"model\":\"<local-model>\"}' python3 ~/Projects/Personal/dotfiles/helpers/hal_qwen_lead.py opencode --standalone")
     try:
         sys.exit(run(Path(account.pw_dir) / ".qwen-lead", sys.argv[1:]))
     except OSError as error:
