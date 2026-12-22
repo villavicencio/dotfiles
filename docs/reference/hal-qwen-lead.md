@@ -14,7 +14,7 @@ capacity against a caller that bypasses it.
    ```sh
    orca terminal create --environment <hal-environment> --worktree <hal-worktree> \
      --title "Local Qwen Lead" \
-     --command 'python3 ~/Projects/Personal/dotfiles/helpers/hal_qwen_lead.py opencode mini --standalone --model <splash-qwen-model>' --json
+     --command 'OPENCODE_CONFIG_CONTENT='\''{"model":"<splash-qwen-model>"}'\'' python3 ~/Projects/Personal/dotfiles/helpers/hal_qwen_lead.py opencode --standalone' --json
    ```
 
 2. Check the exact returned terminal on that same environment with
