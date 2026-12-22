@@ -985,3 +985,66 @@ move doesn't stop one.
 - Step 1: nothing to undo.
 
 After changing any of the three scripts, run `ci/hal-shared-clone-checks.sh`.
+
+### Orca and Obscura after power loss
+
+On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent keeps the active
+managed Orca build listening on all interfaces at port 6801 (`0.0.0.0:6801`). Its launcher follows
+`~/.orca-remote/orcad-active.json` and checks that any existing listener is the active Orca build.
+After a replacement wins Orca's native profile lock and reports readiness, the launcher requires
+its child's PID to own the listener before archiving the previous managed markers and refused,
+owner-only sockets for dead processes in a private `~/.orca-remote/stale-startup-*` folder. An
+unrelated listener produces an error in the job log.
+
+To stage the job on hal as david from the Dotfiles checkout:
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+  agent="$HOME/Library/LaunchAgents/dev.hal.orcad.plist"
+  bin="$HOME/.local/bin/hal-orcad-start.py"
+  brew_prefix=$(brew --prefix)
+  staged_agent= staged_bin=
+  trap 'rm -f "$staged_agent" "$staged_bin"' EXIT
+  [ ! -d "$agent" ] && [ ! -d "$bin" ] || { echo "Refusing a directory destination" >&2; exit 1; }
+  staged_agent=$(mktemp "$agent.XXXXXX")
+  staged_bin=$(mktemp "$bin.XXXXXX")
+  install -m 700 server/orcad-start.py "$staged_bin"
+  sed -e "s|__HOME__|$HOME|g" -e "s|__BREW_PREFIX__|$brew_prefix|g"     server/dev.hal.orcad.plist.in > "$staged_agent"
+  plutil -lint "$staged_agent"
+  mv "$staged_bin" "$bin"
+  mv "$staged_agent" "$agent"
+  domain="gui/$(id -u)"
+  rc=0
+  launchctl print "$domain/dev.hal.orcad" >/dev/null 2>&1 || rc=$?
+  case $rc in
+    0) ;;
+    113) launchctl bootstrap "$domain" "$agent" ;;
+    *) echo "Cannot determine whether dev.hal.orcad is loaded (status $rc)" >&2; exit "$rc" ;;
+  esac
+)
+```
+
+Staging a newer copy while the job is running leaves the current process in place. The next login
+uses the staged plist and launcher.
+
+Check the job with `launchctl print "gui/$(id -u)/dev.hal.orcad"` and its log at
+`~/Library/Logs/orcad-start.log`. Before a managed Orca update that stops or replaces the server,
+boot out this job to keep it from restarting the current build during the update. Load it again
+when the managed update and its health check finish.
+
+The Obscura container uses a private temporary filesystem for its disposable artifact capture
+directory. The runtime takes its normal exclusive lock inside that mount. A new container start
+gets an empty mount, so a stale lock from an unclean exit cannot carry over. When recreating hal's
+container, carry forward this Docker argument:
+
+```sh
+--tmpfs /var/lib/browse-gateway/artifacts:rw,noexec,nosuid,nodev,size=128m,mode=0700,uid=0,gid=0
+```
+
+Keep the separate consumers and credential vault bind mounts. Check `docker inspect
+browse-gateway-http` for the mount and use `hermes mcp test browse-gateway` to verify authenticated
+tool discovery. For a host reboot check, observe hal from another machine and check that Orca's
+server PID is a child of the launch job before relying on the MacBook’s Orca client to connect.
