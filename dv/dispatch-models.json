@@ -17,6 +17,7 @@
       "provider": "splash",
       "agent": "opencode",
       "model": "splash/qwen4-35b-a3b",
+      "route": "docs/reference/hal-qwen-lead.md",
       "requires": "Eligible small ticket and acquisition of the shared Qwen slot on hal through the existing approved dispatch route. If busy or the route is unavailable, use the next eligible model."
     },
     "go_flash": {
