@@ -47,10 +47,16 @@ def ready():
 
 def save(state):
     with tempfile.NamedTemporaryFile(mode="w", dir=STATE, delete=False) as staged:
-        json.dump(state, staged)
-        staged.flush()
-        os.fsync(staged.fileno())
-        os.replace(staged.name, STATE / "state.json")
+        try:
+            json.dump(state, staged)
+            staged.flush()
+            os.fsync(staged.fileno())
+            os.replace(staged.name, STATE / "state.json")
+        finally:
+            try:
+                os.unlink(staged.name)
+            except FileNotFoundError:
+                pass
 
 
 def acknowledge(session_id, admission_ids):
@@ -110,10 +116,15 @@ def recover(state, boot):
 def main():
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if STATE.stat().st_uid != os.getuid():
+        raise ValueError("Recovery state directory has an unexpected owner")
+    STATE.chmod(0o700)
     with (STATE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         path = STATE / "state.json"
         state = json.loads(path.read_text()) if path.exists() else {"notices": {}}
+        if not isinstance(state, dict) or not isinstance(state.get("notices"), dict):
+            raise ValueError("Invalid recovery state")
         args = sys.argv[1:]
         if args == ["--pending"]:
             return 0 if state["notices"] else 1

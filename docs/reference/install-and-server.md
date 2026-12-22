@@ -1001,8 +1001,9 @@ The completion stamp and pending notices live in the owner-only
 `~/.local/state/hal-hermes-boot-recovery/` directory. The Orca automation
 “Report Hermes turns lost on hal reboot” checks for pending notices and posts each
 affected session title to Infrastructure Home, asking David to resend his last
-request. If a post is delayed, the notice remains on disk. A boot with no recoveries
-creates no new notices. Earlier unacknowledged notices survive the reboot.
+request. If a post is delayed, the notice remains on disk. A boot with no unfinished
+work and no old unknown admissions creates no new notices. Reconciling unfinished work
+can create a notice without a new discard. Earlier unacknowledged notices survive the reboot.
 
 For the next authorized reboot, verify `david` owns the console after automatic login,
 then check the job's exit and run
