@@ -302,7 +302,8 @@ of the diff itself routes through the repo's reviewer.
 
 MergeWren (review-stack) reviews every new head of an open, non-draft PR on its own, a few
 minutes after the push, and posts a PR comment for each review from David's account, starting
-with `<!-- review-stack:head=<full sha> run=<id> -->`. A head usually gets one; an incremental
+with `<!-- review-stack:head=<full sha> run=<id> -->` or
+`<!-- mergewren:head=<full sha> run=<id> -->`. A head usually gets one; an incremental
 round gets two (below). There is no trigger comment and no quota. Wait for the verdict with the
 shared function, never a hand-written poll. It returns a comment only if the head is unchanged
 after reading it, so a push while it waits moves it on to the new head. Exits 0 and 6 include
@@ -339,9 +340,9 @@ one-line poll):
   2026-11-17; before this the function waited out its 20 min on one and returned `PENDING`).
   The function prints that comment and returns 5. The head wasn't fully reviewed and it isn't a pass: read the comment,
   don't merge, tell David.
-- **Only a comment from David's account whose body starts with the marker counts.** The old
-  poll matched any comment that contained `review-stack:head=<sha>`, so a reply quoting it would
-  pass as the review.
+- **Only a comment from David's account whose body starts with the `review-stack:head=` or
+  `mergewren:head=` marker counts.** The old poll matched any comment that contained
+  `review-stack:head=<sha>`, so a reply quoting it would pass as the review.
 - **It pages through every comment** with `gh api --paginate` on the REST list, rather than
   trusting `gh pr view --json comments` to return them all.
 - **A failed GitHub call is an error, not `PENDING`.** The old poll printed `PENDING` when `gh`
@@ -478,7 +479,7 @@ rounds (the first three) are for a PR under its reviewer.
   reviewed before the fix. The incremental comment gives it. Its heading says
   `Incremental since <a>`, and its count line says `read-only review of the change <a>..<b>`,
   where `<b>` is the fix's head. With no incremental comment, `<a>` is the `review-stack:head=`
-  marker of the review before the fix. That range names commits, not lines, so run
+  or `mergewren:head=` marker of the review before the fix. That range names commits, not lines, so run
   `git diff -U0 <a> <b>` and check each open finding's `path:line` against the changed
   hunks' new-side line numbers. A finding carried over from an earlier round keeps the
   `path:line` of its older comment, so first map it to its position at `<b>`: use its
