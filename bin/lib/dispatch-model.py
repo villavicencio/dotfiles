@@ -51,7 +51,10 @@ def lookup(role, skip=()):
             die(f"invalid model entry: {name}")
         provider = model["provider"]
         if provider_status(provider, data, state) == "available":
-            print(json.dumps({"agent": model["agent"], "model": model["model"], "provider": provider}))
+            picked = {"agent": model["agent"], "model": model["model"], "provider": provider}
+            if isinstance(model.get("route"), str) and model["route"]:
+                picked["route"] = model["route"]
+            print(json.dumps(picked))
             return
     die(f"no available model for role '{role}'")
 

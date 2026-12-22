@@ -29,6 +29,8 @@ capacity against a caller that bypasses it.
    orca orchestration worker-start --task <task-id> --terminal <handle> --json
    ```
 
+   Only the Head can adopt the terminal: the Head runs
+   `worker-start --terminal`; a dispatched worker's CLI refuses it.
    An Orca terminal handle belongs to its runtime. For a lost receipt or
    unclear launch, inspect the exact terminal before retrying or assigning the
    same work elsewhere. Never dispatch into a shell left behind by a failed launch.

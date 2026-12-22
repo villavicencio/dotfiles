@@ -16,7 +16,7 @@ expect() { # expect <role> <model> [--skip <key>...]
   local role="$1" want="$2" out
   shift 2
   if out=$("$DM" "$role" "$@" 2>&1) && printf '%s' "$out" | jq -e --arg m "$want" \
-      '.model == $m and (keys | sort) == ["agent", "model", "provider"]' >/dev/null; then
+      '.model == $m and ((keys | sort) == ["agent", "model", "provider"] or (keys | sort) == ["agent", "model", "provider", "route"])' >/dev/null; then
     ok "$role${*:+ $*} -> $want"
   else bad "$role${*:+ $*} expected $want (got: $out)"; fi
 }
@@ -43,10 +43,16 @@ expect overflow_lead opencode/deepseek-v4.1-flash-free
 expect fallback_lead gpt-6.2-sol
 expect monitor opencode/deepseek-v4.1-flash-free
 
+# local_qwen points the Head at the Qwen Lead guide; skipping it prints no route.
+if q1=$("$DM" small_ticket_lead 2>&1) && printf '%s' "$q1" | jq -e '.route == "docs/reference/hal-qwen-lead.md"' >/dev/null &&
+  q2=$("$DM" small_ticket_lead --skip local_qwen 2>&1) && printf '%s' "$q2" | jq -e 'has("route") | not' >/dev/null; then
+  ok "local_qwen carries route; --skip local_qwen prints none"
+else bad "route field (got: $q1 / $q2)"; fi
+
 # A separate smoke check on the tracked list checks shape, not a temporary outage.
 for role in small_ticket_lead normal_ticket_lead overflow_lead fallback_lead monitor; do
   if out=$(DISPATCH_MODEL_FILE="$REPO/dv/dispatch-models.json" "$DM" "$role" 2>&1) &&
-    printf '%s' "$out" | jq -e '(.agent | type == "string") and (.model | type == "string") and (.provider | type == "string") and (keys | sort) == ["agent", "model", "provider"]' >/dev/null; then
+    printf '%s' "$out" | jq -e '(.agent | type == "string") and (.model | type == "string") and (.provider | type == "string") and ((keys | sort) == ["agent", "model", "provider"] or (keys | sort) == ["agent", "model", "provider", "route"])' >/dev/null; then
     ok "tracked list resolves $role"
   else bad "tracked list $role (got: $out)"; fi
 done
