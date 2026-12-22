@@ -628,6 +628,47 @@ as planned, David stops the trial and waits for 27B requests to drain. Then:
 
 This uses the running LM Studio server and does not rerun the startup script.
 
+### OpenCode phone route on hal (VIL-1842)
+
+The macOS system cron daemon runs the route check as `david` within a minute of
+cron starting at boot, regardless of desktop login. Each minute it retries
+discovery of the already-running OpenCode service. It updates the existing
+tailnet-only HTTPS proxy on port 8445 only when its target differs and the new
+loopback endpoint returns HTTP 401.
+
+As `david` on hal, from the updated shared dotfiles clone, install the script
+using a staged copy so a scheduled run never reads a partly written script:
+
+```sh
+mkdir -p "$HOME/bin" "$HOME/Library/Logs" &&
+stage=$(mktemp "$HOME/bin/.opencode-route.XXXXXX") &&
+install -m 700 server/opencode-route.sh "$stage" &&
+mv -f "$stage" "$HOME/bin/opencode-route.sh"
+brew --prefix
+```
+
+Use `crontab -e` to add this entry once, replacing `<brew-prefix>` with the path
+printed by `brew --prefix`. Keep existing cron entries.
+
+```cron
+* * * * * BREW_PREFIX="<brew-prefix>" "$HOME/bin/opencode-route.sh" >>"$HOME/Library/Logs/opencode-route.log" 2>&1
+```
+
+If the old `dev.hal.opencode-route` LaunchAgent is loaded, boot it out with
+`launchctl bootout "gui/$(id -u)/dev.hal.opencode-route"`. Move its plist out
+of `~/Library/LaunchAgents` to keep it from loading at the next login.
+
+Check the 8445 target in `/Applications/Tailscale.app/Contents/MacOS/Tailscale
+serve status` and verify that this request returns 401:
+
+```sh
+curl -q --noproxy '*' -sS --max-time 10 -o /dev/null -w '%{http_code}\n' \
+  https://hal.tail31dc0a.ts.net:8445/api/session
+```
+
+The cron log records updates and failures. A run with an already correct route
+exits without writing the Serve configuration.
+
 ### Reaching hal as `hal` (VIL-700)
 
 `hal` is the service account LM Studio and MergeWren run in (Atlas moved to `david` on
