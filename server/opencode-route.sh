@@ -24,12 +24,14 @@ target="http://127.0.0.1:$port"
 code=$(curl -q --noproxy '*' --max-time 5 -s -o /dev/null -w '%{http_code}' "$target/api/session") &&
   [[ "$code" == 401 ]] || fail 'loopback service did not return HTTP 401'
 
+node=$(bounded "$tailscale" status --json) || fail 'Tailscale status unavailable'
+host=$(printf '%s\n' "$node" | "$prefix/bin/jq" -er '
+  .Self.DNSName | strings | rtrimstr(".") | select(test("^[A-Za-z0-9.-]+$"))
+' 2>/dev/null) || fail 'Tailscale DNS name unavailable'
+
 config=$(bounded "$tailscale" serve status --json) || fail 'Serve status unavailable'
-current=$(printf '%s\n' "$config" | "$prefix/bin/jq" -er '
-  [.Web | keys[] | select(endswith(":8445"))] as $hosts
-  | select(($hosts | length) == 1)
-  | $hosts[0] as $host
-  | select(.TCP["8445"].HTTPS == true and (.AllowFunnel[$host] // false) == false)
+current=$(printf '%s\n' "$config" | "$prefix/bin/jq" -er --arg host "$host:8445" '
+  select(.TCP["8445"].HTTPS == true and (.AllowFunnel[$host] // false) == false)
   | .Web[$host].Handlers["/"]
   | select(keys == ["Proxy"])
   | .Proxy | select(test("^http://127\\.0\\.0\\.1:[0-9]+$"))
