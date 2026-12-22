@@ -53,6 +53,10 @@ brew "curl"
 # From the developer's tap: homebrew-core's `opencode` lags, and the two
 # formulae conflict. No `tap` line: the checks reject one; the full name resolves it.
 brew "anomalyco/tap/opencode-v2", trusted: true   # terminal coding agent; Orca launches it as an agent (VIL-1338)
+# hal's local Qwen server; Splash requires macOS 26 or newer (CI's Macs are older).
+if MacOS.version >= "26"
+  brew "incoai/tap/splash", trusted: true
+end
 
 # --- Secrets ---
 cask "1password-cli"        # op, a single binary (no app, no sudo). Agents read the Agents
