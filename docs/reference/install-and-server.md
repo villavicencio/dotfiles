@@ -48,8 +48,8 @@ How it differs from a desk Mac:
   aren't upgraded under running services. A new formula can still upgrade a shared
   dependency it needs. The Homebrew network installer never runs: if brew is missing at
   the `BREW_PREFIX` location (`/opt/homebrew` on Apple Silicon), the wrapper stops before
-  Dotbot runs, with nothing changed. No font casks. The container runtime (OrbStack, and brew's `docker` and
-  `colima`) is installed out of band and is in no Brewfile.
+  Dotbot runs, with nothing changed. No font casks. The container runtime (OrbStack) is installed
+  out of band and is in no Brewfile.
 - **Skipped:**
   - chsh.
   - The nvm, node, uv and Claude Code installers. node and uv come from the Brewfile, and
