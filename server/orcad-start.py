@@ -32,10 +32,19 @@ def live_orcad_pid(pid):
 
 
 def listener_is_orcad(port, runtime, pid=None):
-    listeners = subprocess.run(
-        ["/usr/sbin/lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+    report = subprocess.run(
+        ["/usr/sbin/lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp", "-Ft", "-Fn"],
         capture_output=True, text=True, check=False,
-    ).stdout.split()
+    )
+    listeners = []
+    listener = kind = None
+    for line in report.stdout.splitlines():
+        if line.startswith("p"):
+            listener = line[1:]
+        elif line.startswith("t"):
+            kind = line[1:]
+        elif line.startswith("n") and kind == "IPv4" and line[1:] == f"*:{port}":
+            listeners.append(listener)
     for listener in listeners:
         if not listener.isdigit() or (pid is not None and int(listener) != pid):
             continue
@@ -61,9 +70,15 @@ def listener_exists(port):
 
 def atomic_write(path, value):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
-        temporary.write(value.encode())
-        temporary.flush()
-        os.replace(temporary.name, path)
+        try:
+            temporary.write(value.encode())
+            temporary.flush()
+            os.replace(temporary.name, path)
+        finally:
+            try:
+                os.unlink(temporary.name)
+            except FileNotFoundError:
+                pass
 
 
 def quarantine_stale(remote, runtime, profile, boot, current_pid):
@@ -113,15 +128,19 @@ def quarantine_stale(remote, runtime, profile, boot, current_pid):
 
 def start(remote, runtime, node, profile, boot, machine):
     with tempfile.TemporaryFile(mode="w+") as ready:
-        child = subprocess.Popen(
-            [str(node), "--disable-wasm-trap-handler", "--wasm-max-mem-pages=1024",
-             "--max-semi-space-size=8", str(runtime / "orcad.js"),
-             "--json", "--bind", "0.0.0.0", "--port", str(PORT)],
-            cwd=runtime,
-            env={**os.environ, "ORCA_USER_DATA": str(profile)},
-            stdout=ready,
-        )
+        child = None
         try:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            child = subprocess.Popen(
+                [str(node), "--disable-wasm-trap-handler", "--wasm-max-mem-pages=1024",
+                 "--max-semi-space-size=8", str(runtime / "orcad.js"),
+                 "--json", "--bind", "0.0.0.0", "--port", str(PORT)],
+                cwd=runtime,
+                env={**os.environ, "ORCA_USER_DATA": str(profile)},
+                stdout=ready,
+                preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM}),
+            )
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
             pending = b""
             offset = 0
             for elapsed in range(61):
@@ -149,6 +168,8 @@ def start(remote, runtime, node, profile, boot, machine):
                         if not listener_is_orcad(PORT, runtime, child.pid):
                             raise RuntimeError("Orca readiness did not match the active listener")
                         quarantine_stale(remote, runtime, profile, boot, child.pid)
+                        if child.poll() is not None or not listener_is_orcad(PORT, runtime, child.pid):
+                            raise RuntimeError("Orca listener changed during startup")
                         atomic_write(runtime / ".orcad-pid-boot", f"darwin:{boot}\n{machine}\n\n")
                         atomic_write(runtime / ".orcad-pid-machine", "")
                         atomic_write(runtime / ".orcad-readiness", record.decode() + "\n")
@@ -159,13 +180,14 @@ def start(remote, runtime, node, profile, boot, machine):
                     time.sleep(1)
             raise RuntimeError("Orca did not report readiness within 60 seconds")
         finally:
-            if child.poll() is None:
+            if child is not None and child.poll() is None:
                 child.terminate()
                 try:
                     child.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 
 
 def main():

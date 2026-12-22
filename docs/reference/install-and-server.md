@@ -990,11 +990,12 @@ After changing any of the three scripts, run `ci/hal-shared-clone-checks.sh`.
 
 On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent keeps the active
 managed Orca build listening on all interfaces at port 6801 (`0.0.0.0:6801`). Its launcher follows
-`~/.orca-remote/orcad-active.json` and checks that any existing listener is the active Orca build.
-After a replacement wins Orca's native profile lock and reports readiness, the launcher requires
-its child's PID to own the listener before archiving the previous managed markers and refused,
-owner-only sockets for dead processes in a private `~/.orca-remote/stale-startup-*` folder. An
-unrelated listener produces an error in the job log.
+`~/.orca-remote/orcad-active.json` and requires a same-user active Orca PID to own the IPv4
+wildcard listener `*:6801`; at readiness that PID must be its child. An unrelated listener on
+another address is ignored when a matching wildcard listener exists. Without one, the launcher
+reports an error. After a replacement wins Orca's native profile lock and passes those checks, it
+archives the previous managed markers and refused, owner-only sockets for dead processes in a
+private `~/.orca-remote/stale-startup-*` folder.
 
 To stage the job on hal as david from the Dotfiles checkout:
 
@@ -1032,8 +1033,26 @@ uses the staged plist and launcher.
 
 Check the job with `launchctl print "gui/$(id -u)/dev.hal.orcad"` and its log at
 `~/Library/Logs/orcad-start.log`. Before a managed Orca update that stops or replaces the server,
-boot out this job to keep it from restarting the current build during the update. Load it again
-when the managed update and its health check finish.
+unload the supervisor and wait until launchd has removed it:
+
+```sh
+domain="gui/$(id -u)"
+job="$domain/dev.hal.orcad"
+launchctl bootout "$job" || { echo "Could not unload $job" >&2; exit 1; }
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+  rc=0
+  launchctl print "$job" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 113 ] && break
+  [ "$rc" -eq 0 ] || { echo "Cannot inspect $job (status $rc)" >&2; exit 1; }
+  sleep 1
+done
+[ "$rc" -eq 113 ] || { echo "$job is still loaded after 10 seconds" >&2; exit 1; }
+```
+
+Run the managed update only after that check. If the update or its health check fails, leave this
+supervisor unloaded, restore the known-good managed Orca build with Orca's own installer, and check
+its health before continuing. Once a build is healthy, run `launchctl bootstrap "$domain"
+"$HOME/Library/LaunchAgents/dev.hal.orcad.plist"` and check the job log.
 
 The Obscura container uses a private temporary filesystem for its disposable artifact capture
 directory. The runtime takes its normal exclusive lock inside that mount. A new container start
@@ -1047,4 +1066,6 @@ container, carry forward this Docker argument:
 Keep the separate consumers and credential vault bind mounts. Check `docker inspect
 browse-gateway-http` for the mount and use `hermes mcp test browse-gateway` to verify authenticated
 tool discovery. For a host reboot check, observe hal from another machine and check that Orca's
-server PID is a child of the launch job before relying on the MacBook’s Orca client to connect.
+server PID is a child of the launch job. Run `/usr/sbin/lsof -nP -iTCP:6801 -sTCP:LISTEN -Fp -Ft
+-Fn` and require that PID's record to contain `tIPv4` and `n*:6801` before relying on the MacBook’s
+Orca client to connect.
