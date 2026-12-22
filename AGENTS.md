@@ -73,7 +73,7 @@ by `install.ps1` (PowerShell, not Dotbot).
 |---|---|---|---|
 | personal | macOS Tahoe | M-series | Primary, source of truth |
 | work | macOS Sequoia | M-series | corporate-managed |
-| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `david` (see "Server profile (`hal`)") |
+| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server; `DOTFILES_PROFILE=server ./install`, run as `david` (see "Server profile (`hal`)") |
 | gaming-pc | Windows 11 Pro | Ryzen 7 5800X / RTX 3070 | Gaming; `install.ps1` + `windows/` |
 | gaming-pc WSL | Ubuntu 26.04 LTS (WSL 2) | same PC | Linux layer; separate clone inside WSL |
 

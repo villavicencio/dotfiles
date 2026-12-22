@@ -22,7 +22,8 @@ On Windows, `install.ps1` replaces all of the above — see `docs/reference/wind
 ## Server profile (`hal`)
 
 `DOTFILES_PROFILE=server ./install` sets up `hal`, a headless Mac mini (macOS 27, Apple
-Silicon) reached only over SSH. It runs as `david`, hal's only account since the old `hal`
+Silicon) reached over SSH for shell access and Screen Sharing for GUI-only steps. It runs as
+`david`, hal's only account since the old `hal`
 and `admin` accounts were removed on 2026-12-18. `david` owns Homebrew at `$BREW_PREFIX`
 and runs hal's services ("Services under `david`", below). An unset profile or `desk` is the
 normal install. Any other value fails before Dotbot runs, and so does `server` on anything but macOS.

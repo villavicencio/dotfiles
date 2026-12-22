@@ -92,19 +92,20 @@ if [ "$st" != 0 ] || [ "${tok#ops_}" = "$tok" ]; then
   echo "op item get failed or returned no service-account token; nothing sent" >&2; unset tok; false
 else
   rc=0
-  printf '%s\n' "$tok" | ssh hal "n=$(( ${#tok} + 1 ));"' umask 077; d=~/.config/op-agent; mkdir -p "$d" && cat > "$d/token.new" && [ "$(head -c 4 "$d/token.new")" = ops_ ] && [ "$(wc -c < "$d/token.new" | tr -d " ")" = "$n" ] && mv -f "$d/token.new" "$d/token" && echo "written on hal as $(id -un), $n bytes" || { rm -f "$d/token.new"; echo "nothing written on hal as $(id -un); existing token kept" >&2; exit 1; }' || rc=1
+  printf '%s\n' "$tok" | ssh hal "n=$(( ${#tok} + 1 ));"' umask 077; d=~/.config/op-agent; mkdir -p "$d" || exit 1; [ ! -d "$d/token" ] || { echo "token destination is a directory; nothing changed" >&2; exit 1; }; t=$(mktemp "$d/token.XXXXXX") || exit 1; cat > "$t"; [ "$(head -c 4 "$t")" = ops_ ] && [ "$(wc -c < "$t" | tr -d " ")" = "$n" ] && OP_AGENT_TOKEN_FILE="$t" op-agent whoami >/dev/null && mv -f "$t" "$d/token" && { echo "written on hal as $(id -un), $n bytes"; exit 0; } || { rm -f "$t"; echo "nothing written on hal as $(id -un); existing token kept" >&2; exit 1; }' || rc=1
   unset tok
   if [ "$rc" = 0 ]; then echo "token written for david"; else echo "FAILED for david; see above" >&2; false; fi
 fi
 ```
 The line should report a non-zero byte count. The token is read into a shell variable on the
-Mac and checked there first: if `op item get` fails, or returns anything that isn't a
-service-account token (they all start with `ops_`), nothing is sent. On hal it goes to
-`token.new` and replaces `token` only when the new file starts with `ops_` **and** has exactly
-the byte count the Mac sent along, so a connection that drops partway leaves the existing
-token alone. The last line says whether `david`'s token was written, and the block exits
-non-zero if not. An empty file from a failed first attempt is exactly the problem this ticket
-started from.
+Mac and checked there first: if `op item get` fails, or returns anything that doesn't start
+with `ops_`, nothing is sent. That prefix test and the byte-count comparison are format and
+transport checks, not credential validation. On hal, `mktemp` creates a unique mode-600 file
+in the destination directory, and the command refuses a directory as the destination. It
+validates the staged credential with `OP_AGENT_TOKEN_FILE` and `op-agent whoami` before `mv`
+replaces `token`. A failure before the replacement removes only that staged file and leaves
+the existing token alone. The last line says whether `david`'s token was written, and the
+block exits non-zero if not.
 
 **Verify** (as `david`):
 ```bash

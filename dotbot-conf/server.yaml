@@ -2,8 +2,8 @@
 #
 # The install wrapper runs this IN PLACE OF dotbot-conf/darwin.yaml, after
 # dotbot-conf/base.yaml (run with `--except clean`). It is deliberately small:
-# hal is reached only over SSH as `david`, its only account, and other things
-# already live there (LaunchAgents, OrbStack, LM Studio, and the
+# hal is reached as `david`, its only account, and other things already live
+# there (LaunchAgents, OrbStack, LM Studio, and the
 # ~/.claude / ~/.codex / ~/.local/bin contents copied from another host).
 #
 # What darwin.yaml does that this layer does NOT, and why:

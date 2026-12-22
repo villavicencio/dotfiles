@@ -6,7 +6,7 @@ This repo is the single source of truth for two Macs, a headless Mac mini server
 |---|---|---|---|
 | personal | macOS Tahoe | M-series | Primary, source of truth |
 | work | macOS Sequoia | M-series | corporate-managed |
-| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `david` (`docs/reference/install-and-server.md`) |
+| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server; `DOTFILES_PROFILE=server ./install`, run as `david` (`docs/reference/install-and-server.md`) |
 | gaming-pc | Windows 11 Pro | Ryzen 7 5800X / RTX 3070 | Gaming; set up by `install.ps1`, not Dotbot (`docs/reference/windows.md`) |
 | gaming-pc WSL | Ubuntu 26.04 LTS (WSL 2) | same PC | The Linux layer; a separate clone inside WSL (`docs/reference/wsl-linux.md`). Same release as CI's Linux leg (VIL-154) |
 
