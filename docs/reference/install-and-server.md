@@ -60,10 +60,11 @@ How it differs from a desk Mac:
     pull updates it. The July copy it replaced is
     `~/.claude/statusline-command.sh.pre-link-20261023`. VIL-700's move (below, "One dotfiles
     clone on hal") makes `hal`'s `~/.claude/CLAUDE.md` a link too.
-    `hal` and `david` on hal also have `autoCompactWindow`, which places the statusline's
-    compaction marker. The server profile skips the settings seed, and the migration leaves an
-    existing value alone, so set it by hand to match `claude/settings.json` (600000 since
-    2026-11-11; it was 400000).
+    `david` on hal also has `autoCompactWindow` (which places the statusline's compaction
+    marker) and `cleanupPeriodDays` (which keeps transcripts past 30 days). The server profile
+    skips the settings seed, and the migration leaves an existing value alone, so set both by
+    hand to match `claude/settings.json`: `autoCompactWindow` 600000 since 2026-11-11 (it was
+    400000) and `cleanupPeriodDays` 3650.
   - The iTerm profile.
   - The `~/.config/nvim` link and the plugin bootstrap. Without the bootstrap, the first
     `nvim` would rewrite `nvim/lazy-lock.json`, so the server's nvim runs with no config. A

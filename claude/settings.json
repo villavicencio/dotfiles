@@ -24,6 +24,7 @@
     "defaultMode": "auto"
   },
   "autoCompactWindow": 600000,
+  "cleanupPeriodDays": 3650,
   "statusLine": {
     "type": "command",
     "command": "sh \"$HOME/.claude/statusline-command.sh\""
