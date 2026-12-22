@@ -22,9 +22,11 @@ On Windows, `install.ps1` replaces all of the above — see `docs/reference/wind
 ## Server profile (`hal`)
 
 `DOTFILES_PROFILE=server ./install` sets up `hal`, a headless Mac mini (macOS 27, Apple
-Silicon) reached only over SSH. It runs as the standard account `hal`, which has no sudo and
-owns Homebrew at `/opt/homebrew`. An unset profile or `desk` is the normal install. Any other
-value fails before Dotbot runs, and so does `server` on anything but macOS.
+Silicon) reached over SSH for shell access and Screen Sharing for GUI-only steps. It runs as
+`david`, hal's only account since the old `hal`
+and `admin` accounts were removed on 2026-12-18. `david` owns Homebrew at `$BREW_PREFIX`
+and runs hal's services ("Services under `david`", below). An unset profile or `desk` is the
+normal install. Any other value fails before Dotbot runs, and so does `server` on anything but macOS.
 `DOTFILES_PROFILE=server ./install --dry-run` previews it.
 
 How it differs from a desk Mac:
@@ -36,7 +38,7 @@ How it differs from a desk Mac:
   `clean` doesn't run there at all.
 - **Packages:** `brew/Brewfile.server`, formulae plus `raycast` and two CLI-only casks (`vercel`, which
   Homebrew moved out of core, and `1password-cli`; CI allows exactly those three). Raycast uses
-  `~/Applications` on the server because the service account cannot write `/Applications`. An old `vercel`/`vercel-cli` formula
+  `~/Applications` on the server. An old `vercel`/`vercel-cli` formula
   blocks that cask, so `helpers/migrate_vercel_cask.sh` swaps it first, on both profiles.
   On the desk profile, `helpers/migrate_tldr_tlrc.sh` likewise runs first: it unlinks the
   disabled `tldr` formula, links or installs `tlrc`, and only then uninstalls `tldr`
@@ -54,13 +56,9 @@ How it differs from a desk Mac:
   - chsh.
   - The nvm, node, uv and Claude Code installers. node and uv come from the Brewfile, and
     Claude Code is installed separately on hal.
-  - The Claude settings seed and the `~/.claude` links. `~/.claude` arrives from the VPS with
-    regular files in those places. One exception, made by hand on 2026-10-23 (#244):
-    `hal`'s `~/.claude/statusline-command.sh` is a link into the clone `hal` runs from, so a
-    pull updates it. The July copy it replaced is
-    `~/.claude/statusline-command.sh.pre-link-20261023`. VIL-700's move (below, "One dotfiles
-    clone on hal") makes `hal`'s `~/.claude/CLAUDE.md` a link too.
-    `david` on hal also has `autoCompactWindow` (which places the statusline's compaction
+  - The Claude settings seed and the `~/.claude` links. Existing files stay in place. The old
+    `hal` account's manually linked statusline and CLAUDE.md went with its home on 2026-12-18.
+    `david` on hal has `autoCompactWindow` (which places the statusline's compaction
     marker) and `cleanupPeriodDays` (which keeps transcripts past 30 days). The server profile
     skips the settings seed, and the migration leaves an existing value alone, so set both by
     hand to match `claude/settings.json`: `autoCompactWindow` 600000 since 2026-11-11 (it was
@@ -87,17 +85,33 @@ How it differs from a desk Mac:
 - **`~/.zshenv`:** a `~/.zshenv` this install didn't write is kept as
   `~/.zshenv.pre-dotfiles` before being replaced. A regular file is copied there, and a
   symlink is moved there as a link.
-- **GitHub over HTTPS only:** neither `hal` nor `david` on hal has github.com in
-  `~/.ssh/known_hosts` (checked 2026-10-23), so `git clone git@github.com:…` fails with
-  "Host key verification failed". Clone with `gh repo clone <owner>/<repo>` or an
-  `https://github.com/…` URL. Every clone there already uses HTTPS: both dotfiles clones,
-  `david`'s `~/Projects/hal-bench`, and the skills clone. The pilot's git calls also
+- **GitHub over HTTPS only:** `david` on hal has no github.com in `~/.ssh/known_hosts`
+  (checked 2026-10-23), so `git clone git@github.com:…` fails with "Host key verification
+  failed". Clone with `gh repo clone <owner>/<repo>` or an `https://github.com/…` URL. Every
+  clone there already uses HTTPS: the dotfiles clone, `david`'s `~/Projects/hal-bench`, and
+  the skills clone. The pilot's git calls also
   authenticate over HTTPS with its own token. Keep HTTPS as the convention rather than adding
   GitHub's host key.
 
 Verify with `ci/server-profile-checks.sh static` locally. CI's `macos-server` job runs the
 profile in a simulated hal home and checks the pre-existing files, the shell chain, git, and
 that no LaunchAgent was added. It also checks that a second run changes nothing.
+
+### Services under `david`
+
+Moved from the former `hal` account on 2026-12-17 between 15:52 and 15:57 PT. MergeWren,
+LM Studio and the OrbStack watchdog are LaunchAgents in `david`'s desktop session, and the
+Obscura container runs in `david`'s OrbStack, so all of them start only once `david` is logged
+in. macOS auto-logs in as `david` after a boot, and that desktop session stays signed in
+because logging it out stops these services. Homebrew moved by ownership only. The old `hal`
+and `admin` accounts and their homes were removed on 2026-12-18.
+
+| Service | Under `david` | Data and sign-ins |
+|---|---|---|
+| MergeWren watcher and console | `com.mergewren.watch` (`watch --send`) and `com.mergewren.console` (127.0.0.1:9130, the tailnet-only Tailscale route on 8444) from `~/Projects/review-stack` | `var/` copied with the watcher idle; `main` fast-forwarded from the old account's clone, which can sit ahead of GitHub by the watcher's ledger commits; `CODEX_HOME=~/.codex-mergewren` and `~/.codex-local-review`, each a fresh Codex sign-in; `gh`; pinned `gitleaks`, `shellcheck`, `actionlint` and `ocr` in `~/.local/bin` |
+| LM Studio | `dev.hal.lmstudio`, rendered from `server/dev.hal.lmstudio.plist.in`, running `~/bin/lms-up.sh` (`*:1234`) | `~/.lmstudio` copied from the old account, with its home directory replaced by `david`'s in the settings, indexes and two backend venvs; models stay in `/Users/Shared/models` (group `hal-ai`); API tokens unchanged |
+| OrbStack and Obscura | OrbStack started headless (`orbctl start`); `dev.hal.container-watchdog` restarts it; container `browse-gateway-http` on 127.0.0.1:8080, created by browse-gateway's `scripts/deploy/launch-http.sh` with `~/browse-gateway-deploy.env` | Same image id, loaded from the old account's OrbStack; `~/vault` and `~/.hermes/.openclaw-shim/{.browse-gateway-env,consumers.json}` copied owner-only, with the vault path line rewritten |
+| Homebrew | `$BREW_PREFIX` owned by `david:staff` | — |
 
 ### LM Studio start-up files on hal (VIL-1065)
 
@@ -107,7 +121,7 @@ holds a copy of each (the plists as they ran on 2026-12-13; the script as change
 
 | Tracked file | Live path on hal | Notes |
 |---|---|---|
-| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `hal`) | The tracked copy is what hal should run. It uses `$HOME`. |
+| `server/lms-up.sh` | `/Users/<account>/bin/lms-up.sh` (account `david`) | The tracked copy is what hal should run. It uses `$HOME`. |
 | `server/dev.hal.lmstudio.plist.in` | `/Users/<account>/Library/LaunchAgents/dev.hal.lmstudio.plist` | Template: `@HOME@` and `@BREW_PREFIX@` stand for the home directory and Homebrew prefix. |
 | `server/dev.hal.wired-limit.plist` | `/Library/LaunchDaemons/dev.hal.wired-limit.plist` | Byte for byte. It has no path to fill in. |
 
@@ -117,8 +131,8 @@ loads nothing, and `DOTFILES_DRY_RUN=1` stops `--out` writing. It exits non-zero
 argument or a failed write; `--help` lists the rules.
 
 To compare a tracked file with hal's live one, render it and `cmp` the result against the
-live file (read through `ssh hal-as-hal`). Rendered with `HOME=/Users/<account>` (account `hal`) and
-`BREW_PREFIX` set to hal's Homebrew prefix, the output is byte-identical to the live plists.
+live file, locally on hal or over `ssh hal`. Rendered with `HOME=/Users/<account>` (account
+`david`) and `BREW_PREFIX` set to hal's Homebrew prefix, the output is byte-identical to the live plists.
 `server/lms-up.sh` was byte-identical to the live script when it was first tracked
 (2026-12-13). The tracked copy is what hal should run. A `cmp` difference is drift made on
 hal and never tracked, or a reviewed change not yet deployed. The 27B-on-demand change
@@ -126,7 +140,7 @@ hal and never tracked, or a reviewed change not yet deployed. The 27B-on-demand 
 
 #### Activation steps
 
-Run on hal on 2026-12-13 at 21:04 PT (2026-12-14 05:04 UTC), as `hal` over `ssh hal-as-hal`.
+Historical record: these steps ran on hal on 2026-12-13 at 21:04 PT (2026-12-14 05:04 UTC), as `hal` over `ssh hal-as-hal`.
 The backup is `~/bin/lms-up.sh.bak.5Vf4BR` (the old baseline, sha256 starting `9839fbd0`).
 The live file's sha256 starts `19110e4f`, the same as `server/lms-up.sh` at `f70c3a2`. The
 script first ran at the LM Studio restart on 2026-12-14 08:35 PT (16:35 UTC), under "Trial
@@ -137,16 +151,15 @@ results" below.
 1. Back up the live file to a copy whose name can't collide, so no deploy overwrites an
    earlier backup, and check it: `BAK=$(mktemp ~/bin/lms-up.sh.bak.XXXXXX)`, then
    `cp -p ~/bin/lms-up.sh "$BAK" && cmp ~/bin/lms-up.sh "$BAK"` (no output). Note `$BAK`.
-2. Write the merged file, from `git show origin/master:server/lms-up.sh` in a dotfiles clone
-   (as `david`, since `hal` doesn't run git there; see "One dotfiles clone on hal"), to a
-   path `hal` can read. Copy it to `~/bin/lms-up.sh.new`, not over the live file.
+2. Write the merged file, from `git show origin/master:server/lms-up.sh` in `david`'s
+   dotfiles clone. Copy it to `~/bin/lms-up.sh.new`, not over the live file.
 3. On the staged copy, run `chmod 755 ~/bin/lms-up.sh.new`, `bash -n ~/bin/lms-up.sh.new`
    and `cmp` against the merged file (no output from either). If a check fails, delete the
    staged copy and stop; the live file is untouched.
 4. Rename it into place: `mv ~/bin/lms-up.sh.new ~/bin/lms-up.sh`.
 
-There is no reload. The script runs only when the LaunchAgent starts (at the next login of `hal`'s
-console session, or when David kickstarts it), so the deploy changes nothing in the running
+There is no reload. The script runs only when the LaunchAgent starts (at the next login of
+`david`'s console session, or when David kickstarts it), so the deploy changes nothing in the running
 server. A 27B instance pinned by the old script
 stays loaded, and keeps its old identifier and settings, until it is unloaded. (On
 2026-12-13 27B was already unloaded, so nothing needed unloading.) To switch
@@ -177,17 +190,15 @@ daemon is a one-shot `sysctl`; `bootout` doesn't undo a `sysctl` that already ra
 Which account does which step:
 
 - The plist is rendered from the tracked template by `helpers/render_hal_lmstudio.sh`. That
-  helper runs no git and writes only into the staging directory. Update the clone first, as
-  `david` (`hal` runs no git there; see "One dotfiles clone on hal"):
+  helper runs no git and writes only into the staging directory. Update `david`'s clone first:
   `git -C ~/Projects/Personal/dotfiles pull --ff-only`. Note the commit
   (`git -C ~/Projects/Personal/dotfiles rev-parse --short HEAD`) and check it holds the change
-  being deployed. `hal` reads the same clone: `~/.config/zsh/.zshrc` on hal links into it.
-- The LaunchAgent script runs as `hal` over `ssh hal-as-hal`. hal's environment already sets
-  `BREW_PREFIX` (the render stops without it, before anything live changes).
-- The LaunchDaemon script runs as `admin` on hal, by David. It needs `sudo`, which agents
-  don't have.
+  being deployed. The server's `~/.config/zsh/.zshrc` links into the same clone.
+- The LaunchAgent script runs as `david`, locally on hal or over `ssh hal`. hal's environment
+  already sets `BREW_PREFIX` (the render stops without it, before anything live changes).
+- The LaunchDaemon script needs `sudo`, which agents don't have; David runs it on hal.
 
-**Reload the LaunchAgent (as `hal`).** Save the script to a file on hal and run it with
+**Reload the LaunchAgent (as `david`).** Save the script to a file on hal and run it with
 `bash`. It stops at the first failed step. Nothing live changes until the staged plist
 passes `plutil -lint` and the backup passes `cmp`. A failure after that point restores the
 backup and runs the same checks on it.
@@ -278,8 +289,8 @@ The script exits 0 after a good reload, 1 if it stopped with nothing live change
 back cleanly, and 2 if the rollback failed too. It leaves the staging directory and the
 backup in place; nothing deletes them. Removing them is a separate decision for David.
 
-**Reload the LaunchDaemon (David, as `admin`).** Same order, same stops. It needs a clone
-that `admin` can read (check below), `sudo` for every step that writes `/Library` or calls
+**Reload the LaunchDaemon (David, as `david`).** Same order, same stops. It needs a clone
+that `david` can read (check below), `sudo` for every step that writes `/Library` or calls
 `launchctl`, and `root:wheel` mode 644 on the live plist (launchd refuses a daemon plist with
 other ownership, so the copy uses `install`, not `cp`). Save it to a file and run it with
 `bash`.
@@ -289,7 +300,7 @@ set -u
 DOTFILES=${DOTFILES:-/Users/david/Projects/Personal/dotfiles}   # david's clone
 BREW_PREFIX=${BREW_PREFIX:-$(brew --prefix 2>/dev/null)}; export BREW_PREFIX
 [ -n "$BREW_PREFIX" ] || { echo "brew is not on PATH; set BREW_PREFIX" >&2; exit 1; }
-[ -x "$DOTFILES/helpers/render_hal_lmstudio.sh" ] || { echo "admin cannot read the clone" >&2; exit 1; }
+[ -x "$DOTFILES/helpers/render_hal_lmstudio.sh" ] || { echo "david cannot read the clone" >&2; exit 1; }
 LIVE=/Library/LaunchDaemons/dev.hal.wired-limit.plist
 JOB=system/dev.hal.wired-limit
 run() { echo "+ $*"; "$@"; }
@@ -369,7 +380,7 @@ if restore; then echo "rolled back: the old plist is loaded and passes the check
 exit 2
 ```
 
-After the daemon reload, run `~/.lmstudio/bin/lms ps` as `hal` and check it still lists 35B.
+After the daemon reload, run `~/.lmstudio/bin/lms ps` as `david` and check it still lists 35B.
 The daemon doesn't touch LM Studio, which is why its script makes no `lms` call.
 
 **Failure paths the scripts close.**
@@ -409,7 +420,7 @@ and never run, and neither script has run on hal.
   leaves 35B loaded. That no request fails is expected from the points above and was not
   observed. Before the first run, check the server log shows no inference request in flight
   (clients that poll `/api/v1/models` and are rejected don't count).
-- That `admin` can read the clone (the daemon script stops at its clone check if not), and
+- That the account running the daemon script can read the clone (the script stops at its clone check if not), and
   that the wired limit stays set across the daemon's `bootout`.
 
 ### LM Studio residency policy and trial (VIL-539)
@@ -570,14 +581,9 @@ to 2026-12-15 08:42:08 PT (16:42:08 UTC). Re-read from the log on 2026-12-15 09:
 
 #### Console sessions
 
-`who | grep console` on hal lists only `hal` (read 2026-12-15 09:06 PT). These accounts are
-decided:
-
-| Account | Console session | Reason |
-|---|---|---|
-| `hal` | Stays logged in | LM Studio's LaunchAgent `dev.hal.lmstudio` runs in `hal`'s GUI session (`gui/503`) and runs `lms-up.sh` at login, so LM Studio lives in that session. |
-| `david` | Logged out when not in use | A GUI session holds memory (about 7.6 GB resident on 2026-12-14). SSH and Orca sessions keep working after the logout, as on 2026-12-14. |
-| `admin` | Stays logged out | It is the sudo account, so a console session is a security risk as well as a memory cost. `who | grep -c '^admin .*console'` prints 0. |
+`david` is hal's only account. macOS auto-logs in as `david` after a boot, and that desktop
+session stays signed in (David, 2026-12-21): MergeWren, LM Studio and the OrbStack watchdog
+are LaunchAgents in it, so logging out stops them. `who | grep console` should list only `david`.
 
 #### `iogpu.wired_limit_mb`
 
@@ -594,7 +600,7 @@ one-off `sysctl`.
 |---|---|---|
 | Wired memory is at least the resident model's size in every sample | Not met | Wired was about 3.5-4.2 GiB in all 25 samples against 20.43 GB for 35B. MLX weights are not counted as wired, so this target cannot be met with 35B as it runs. |
 | Swap used in the last sample is no higher than in the first | Met | 3643.62 MB in sample 25, 4507.38 MB in sample 1. Caveat: a nearly idle day, see "24-hour sampler". Sample 1 was taken after the `fseventsd` and LM Studio restarts, not at the 2026-11-24 level of 19.9 GB. |
-| `who \| grep console` lists only the accounts this doc names, each with its reason | Met | Only `hal` on 2026-12-15 09:06 PT, and in all 25 samples. The table above names `hal`, `david` and `admin`, each with its reason. |
+| `who \| grep console` lists only the accounts this doc names, each with its reason | Met | Only `hal` on 2026-12-15 09:06 PT, and in all 25 samples. The policy at that time named `hal`, `david` and `admin`, each with its reason. |
 | `who \| grep -c '^admin .*console'` prints 0 | Met | Printed 0 on 2026-12-15 at 09:06 PT. |
 | `grep -n "lms-up" docs/reference/install-and-server.md` on `master` prints lines in a section that records the resident model, TTLs, `iogpu.wired_limit_mb` and the console sessions | Met when this change is on `master` | It prints lines in "LM Studio residency policy and trial", whose subsections hold all four. |
 
@@ -631,11 +637,7 @@ This uses the running LM Studio server and does not rerun the startup script.
 
 ### Reaching hal as `hal` (VIL-700)
 
-`hal` is the service account LM Studio and MergeWren run in (Atlas moved to `david` on
-2026-12-17, VIL-1812). Treat it as production. These SSH aliases reach hal as `david` or
-`hal`. They are machine-local, not tracked (`docs/reference/shell-and-path.md`): all of them
-in the personal Mac's `~/.ssh/config`, and `hal-as-hal` also in `david`'s `~/.ssh/config` on
-hal:
+**History only:** `hal` was the service account until 2026-12-17 and was deleted with its home on 2026-12-18; the aliases, setup and rollback steps below record VIL-700, while current sessions run as `david`, locally on hal or with `ssh hal` from the personal Mac.
 
 | Alias | Logs in as | Key | Use |
 |---|---|---|---|
@@ -871,11 +873,7 @@ the key opens nothing.
 
 ### One dotfiles clone on hal (VIL-700)
 
-`david` and `hal` each have a dotfiles clone at `~/Projects/Personal/dotfiles`. VIL-700's
-second part moves `hal` onto `david`'s clone, so one pull as `david` updates both accounts.
-Nothing changes on hal until the steps below are run. Until then, pull both clones:
-`ssh hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'` and
-`ssh hal-as-hal 'git -C ~/Projects/Personal/dotfiles pull --ff-only'`.
+**History only:** the `hal` account, its home and its clone were removed on 2026-12-18; the shared-clone and rollback steps below record VIL-700, while `david` now owns and pulls the only dotfiles clone.
 
 After the move:
 

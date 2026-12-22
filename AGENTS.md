@@ -73,7 +73,7 @@ by `install.ps1` (PowerShell, not Dotbot).
 |---|---|---|---|
 | personal | macOS Tahoe | M-series | Primary, source of truth |
 | work | macOS Sequoia | M-series | corporate-managed |
-| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server, SSH only; `DOTFILES_PROFILE=server ./install`, run as `hal` (see "Server profile (`hal`)") |
+| hal | macOS 27 | Mac mini (Apple Silicon) | Headless server; `DOTFILES_PROFILE=server ./install`, run as `david` (see "Server profile (`hal`)") |
 | gaming-pc | Windows 11 Pro | Ryzen 7 5800X / RTX 3070 | Gaming; `install.ps1` + `windows/` |
 | gaming-pc WSL | Ubuntu 26.04 LTS (WSL 2) | same PC | Linux layer; separate clone inside WSL |
 
@@ -285,7 +285,6 @@ Run these before committing. `bin/dot` (`~/.local/bin/dot` once installed) wraps
 | `op-agent` guards (after changing `bin/op-agent`) | `ci/op-agent-checks.sh` | exit 0 (local only, stub `op`) |
 | Desktop Commander remote log rotation (after changing the job's logging in `helpers/desktop_commander_remote.sh`) | `ci/desktop-commander-remote-log-checks.sh` | exit 0 (local only, macOS, fake HOME; e2e needs Node) |
 | hal memory mirror (after changing `helpers/hal_memory_pull.sh` or its installer) | `ci/hal-memory-pull-checks.sh` | exit 0 (local only, macOS, temp folders, fake ssh, stub launchctl) |
-| hal-as-hal key (after changing `helpers/add_hal_as_hal_key.sh`) | `ci/hal-as-hal-key-checks.sh` | exit 0 (local only, temp folders, fake ssh, sudo and tailscale) |
 | hal shared clone (after changing `helpers/hal_shared_clone.sh`, `helpers/hal_shared_clone_sync.sh` or `helpers/hal_dotfiles_sync_check.sh`) | `ci/hal-shared-clone-checks.sh` | exit 0 (local only, macOS, temp folders, fake ssh, a local bare repo for GitHub) |
 | Atlas launcher (after changing `zsh/functions/atlas.sh` or `hal_console.sh`) | `ci/atlas-launcher-checks.sh` | exit 0 (local only, temp HOME, stubbed `_hal_console` and `id`, a fake `orca` on PATH; needs `jq`) |
 | Statusline ctx meter (after changing `claude/statusline-command.sh`) | `ci/statusline-checks.sh` | exit 0 (local only, temp `CLAUDE_CONFIG_DIR`, needs `jq`) |
@@ -398,9 +397,10 @@ without running it. Details: "System tweaks" in `docs/reference/windows.md`.
 
 ### Server profile (`hal`)
 
-`DOTFILES_PROFILE=server ./install` sets up `hal`, the headless Mac mini. It runs as the
-standard account `hal` (no sudo; it owns Homebrew at `/opt/homebrew`), and `--dry-run`
-previews it. In short:
+`DOTFILES_PROFILE=server ./install` sets up `hal`, the headless Mac mini. It runs as
+`david`, hal's only account since the old `hal` and `admin` accounts were removed on
+2026-12-18. `david` owns Homebrew at `$BREW_PREFIX` and runs hal's services (see
+"Services under `david`" in `docs/reference/install-and-server.md`). `--dry-run` previews it. In short:
 - `base.yaml` runs with `--except clean`, then `server.yaml` runs in place of `darwin.yaml`.
 - Packages come from `brew/Brewfile.server` (formulae plus allowlisted casks (vercel, 1password-cli and raycast)), with
   no upgrades and no Homebrew bootstrap.
@@ -412,9 +412,9 @@ previews it. In short:
 Verify with `ci/server-profile-checks.sh static`. The full write-up (layers, overlays,
 `~/.zshenv` backup, CI's `macos-server` job) is in `docs/reference/install-and-server.md`.
 
-A Claude or Codex session that runs its own SSH commands as `hal` uses `ssh hal-as-hal`, never `hal-orca` (Orca's key) or `hal-svc` (sudo, needs a password); David's `atlas` launcher opens Orca's `hal-svc` environment and runs Atlas as `david`, with no `sudo` (VIL-1812). The alias is machine-local, not tracked, and works on the personal Mac and on hal: in the Mac's `~/.ssh/config` it uses the Mac's main key (`User hal`); in `david`'s `~/.ssh/config` on hal it uses a key of `david`'s that `hal` accepts only from localhost (`from="127.0.0.1,::1"`, VIL-1392). Each works only after its setup steps in "Reaching hal as `hal`" in `docs/reference/install-and-server.md` (VIL-700).
+A Claude or Codex session on hal runs as `david` and needs no SSH; from the personal Mac it reaches hal with `ssh hal`. `david` stays signed in because hal's services are LaunchAgents in its desktop session. David's `atlas` launcher opens Orca's `hal-svc` environment and runs Atlas as `david`, with no `sudo` (VIL-1812).
 
-Once VIL-700's move is complete on hal (its `relink` step, run as `hal` with `DOTFILES_DRY_RUN=1`, says `done already`), `hal`'s dotfiles links point into `david`'s clone. Pull it as `david` (`ssh hal`); don't run git in it as `hal`, and don't give `hal` a `safe.directory` entry for it; don't run `./install` as `hal` from it until VIL-736. The steps, Atlas's hourly check and recovery are in "One dotfiles clone on hal" in `docs/reference/install-and-server.md`.
+`david` owns and pulls hal's only dotfiles clone. The former two-account shared-clone procedure and Atlas's old hourly check are history in "One dotfiles clone on hal" in `docs/reference/install-and-server.md`.
 
 ## Invariants & gotchas (do not "fix" these)
 

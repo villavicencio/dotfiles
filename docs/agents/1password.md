@@ -49,8 +49,8 @@ read the token file directly.
 Each account that holds a token file can read **everything** in the vault. On hal, the
 overnight pilot's worker runs as `david`, and the code it runs has `david`'s full access
 (`README.md` in the private `villavicencio/hal-pilot` repo, "Accepted risk"). Since `david` holds a token, the worker can read the
-whole vault too. **David accepted that on 2026-10-22** (VIL-399): both `hal` and `david` get
-a token. So:
+whole vault too. **David accepted that exposure on 2026-10-22** (VIL-399), when both accounts
+held tokens; only `david` remains on hal. So:
 
 - put in the Agents vault only secrets you'd accept the pilot worker reading;
 - revisit this when the pilot gets its own account or a sandbox (the fix that README names).
@@ -74,53 +74,40 @@ itself (seen 2026-10-22). The sign-in lasts for that terminal only, until about 
    a note.
 4. Add a test item to Agents, e.g. `op-agent-test` with a password field.
 
-**On hal, as `hal`** (Homebrew at `$BREW_PREFIX` belongs to `hal`): the server install
-(`DOTFILES_PROFILE=server ./install`) installs the cask and links `~/.local/bin/op-agent` into
-the clone `hal` runs from. After VIL-700's move ("One dotfiles clone on hal" in
-`docs/reference/install-and-server.md`), that link points into `david`'s clone, a pull as
-`david` updates the wrapper for both accounts, and the server install as `hal` waits on
-VIL-736. Until VIL-736 lands, the cask alone installs as `hal` with
-`brew install --cask 1password-cli`.
-
-**On hal, as `david`:** `~/.local/bin/op-agent` is a link into `david`'s clone (seen
-2026-11-16). If it's missing:
-`ln -s ~/Projects/Personal/dotfiles/bin/op-agent ~/.local/bin/op-agent`. `op` itself comes
-from `hal`'s Homebrew, which `david` can run.
+**On hal, as `david`** (Homebrew at `$BREW_PREFIX` belongs to `david`): the server install
+(`DOTFILES_PROFILE=server ./install`) installs the cask; the cask alone installs with
+`brew install --cask 1password-cli`. `~/.local/bin/op-agent` is a link into `david`'s clone
+(seen 2026-11-16). If it's missing:
+`ln -s ~/Projects/Personal/dotfiles/bin/op-agent ~/.local/bin/op-agent`.
 
 After changing `bin/op-agent`, run `ci/op-agent-checks.sh` (a stub `op`; no account needed).
 
-**The token file on hal, for `hal` and for `david`.** The section above explains what `david`'s
-copy exposes. Run this from the personal Mac, in a terminal with `op signin` done. The token
-goes from your 1Password straight into the file over SSH and is never shown. `hal-as-hal` (once set
-up) logs in as `hal` and `hal` logs in as `david`, both with the Mac's main key. `hal-orca` (Orca's
-key) and `hal-svc` (sudo) are not for this; see "Reaching hal as `hal`" in
-`docs/reference/install-and-server.md`. Do that section's setup steps first: until the main key
-is on `hal`'s `authorized_keys` and the alias is in the Mac's `~/.ssh/config`, the loop's `hal-as-hal`
-pass fails.
+**The token file on hal, for `david`.** The section above explains what `david`'s copy exposes.
+Run this from the personal Mac, in a terminal with `op signin` done. The token goes from your
+1Password straight into the file over SSH and is never shown. `ssh hal` logs in as `david`
+with the Mac's main key. No other login account remains on hal.
 ```bash
 tok="$(op item get "hal-agents service account" --fields label=credential --reveal)"; st=$?
 if [ "$st" != 0 ] || [ "${tok#ops_}" = "$tok" ]; then
   echo "op item get failed or returned no service-account token; nothing sent" >&2; unset tok; false
 else
   rc=0
-  for host in hal-as-hal hal; do
-    printf '%s\n' "$tok" | ssh "$host" "n=$(( ${#tok} + 1 ));"' umask 077; d=~/.config/op-agent; mkdir -p "$d" && cat > "$d/token.new" && [ "$(head -c 4 "$d/token.new")" = ops_ ] && [ "$(wc -c < "$d/token.new" | tr -d " ")" = "$n" ] && mv -f "$d/token.new" "$d/token" && echo "written on hal as $(id -un), $n bytes" || { rm -f "$d/token.new"; echo "nothing written on hal as $(id -un); existing token kept" >&2; exit 1; }' || rc=1
-  done
+  printf '%s\n' "$tok" | ssh hal "n=$(( ${#tok} + 1 ));"' umask 077; d=~/.config/op-agent; mkdir -p "$d" || exit 1; [ ! -d "$d/token" ] || { echo "token destination is a directory; nothing changed" >&2; exit 1; }; t=$(mktemp "$d/token.XXXXXX") || exit 1; cat > "$t"; [ "$(head -c 4 "$t")" = ops_ ] && [ "$(wc -c < "$t" | tr -d " ")" = "$n" ] && OP_AGENT_TOKEN_FILE="$t" op-agent whoami >/dev/null && mv -f "$t" "$d/token" && { echo "written on hal as $(id -un), $n bytes"; exit 0; } || { rm -f "$t"; echo "nothing written on hal as $(id -un); existing token kept" >&2; exit 1; }' || rc=1
   unset tok
-  if [ "$rc" = 0 ]; then echo "both accounts written"; else echo "FAILED for at least one account; see above" >&2; false; fi
+  if [ "$rc" = 0 ]; then echo "token written for david"; else echo "FAILED for david; see above" >&2; false; fi
 fi
 ```
-Each line should report a non-zero byte count, and the two counts should match. The token is
-read into a shell variable on the Mac and checked there first: if `op item get` fails, or
-returns anything that isn't a service-account token (they all start with `ops_`), nothing is
-sent. On hal it goes to `token.new` and replaces `token` only when the new file starts with
-`ops_` **and** has exactly the byte count the Mac sent along, so a connection that drops
-partway leaves the existing token alone. The last line says whether
-both accounts were written, and the block exits non-zero if not. An empty
-file from a failed first attempt is exactly the problem this ticket started from. (Done on
-2026-10-22: 820 bytes for each account, same SHA-256.)
+The line should report a non-zero byte count. The token is read into a shell variable on the
+Mac and checked there first: if `op item get` fails, or returns anything that doesn't start
+with `ops_`, nothing is sent. That prefix test and the byte-count comparison are format and
+transport checks, not credential validation. On hal, `mktemp` creates a unique mode-600 file
+in the destination directory, and the command refuses a directory as the destination. It
+validates the staged credential with `OP_AGENT_TOKEN_FILE` and `op-agent whoami` before `mv`
+replaces `token`. A failure before the replacement removes only that staged file and leaves
+the existing token alone. The last line says whether `david`'s token was written, and the
+block exits non-zero if not.
 
-**Verify** (as each account):
+**Verify** (as `david`):
 ```bash
 op-agent whoami                      # the service account, not a person
 t=$(mktemp); op-agent read -f -o "$t" op://Agents/op-agent-test/password && wc -c < "$t"; rc=$?; rm -f "$t" || rc=1; (exit $rc)

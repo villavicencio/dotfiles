@@ -60,7 +60,7 @@ profile and units. After changing it, run `tools/list` and check nothing writes.
 
 ## Operate
 
-- Restart (as `admin`): `sudo launchctl kickstart -k system/dev.hal.garmin-mcp` (and
+- Restart (as `david`): `sudo launchctl kickstart -k system/dev.hal.garmin-mcp` (and
   `…/dev.hal.garmin-mcp-proxy` for Caddy).
 - Caddy has `admin off`, so a Caddyfile change needs a restart. As `david`:
   `pkill -u david -f 'caddy run'`; launchd starts it again within 30 seconds.
