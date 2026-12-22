@@ -92,9 +92,7 @@ if [ "$st" != 0 ] || [ "${tok#ops_}" = "$tok" ]; then
   echo "op item get failed or returned no service-account token; nothing sent" >&2; unset tok; false
 else
   rc=0
-  for host in hal; do
-    printf '%s\n' "$tok" | ssh "$host" "n=$(( ${#tok} + 1 ));"' umask 077; d=~/.config/op-agent; mkdir -p "$d" && cat > "$d/token.new" && [ "$(head -c 4 "$d/token.new")" = ops_ ] && [ "$(wc -c < "$d/token.new" | tr -d " ")" = "$n" ] && mv -f "$d/token.new" "$d/token" && echo "written on hal as $(id -un), $n bytes" || { rm -f "$d/token.new"; echo "nothing written on hal as $(id -un); existing token kept" >&2; exit 1; }' || rc=1
-  done
+  printf '%s\n' "$tok" | ssh hal "n=$(( ${#tok} + 1 ));"' umask 077; d=~/.config/op-agent; mkdir -p "$d" && cat > "$d/token.new" && [ "$(head -c 4 "$d/token.new")" = ops_ ] && [ "$(wc -c < "$d/token.new" | tr -d " ")" = "$n" ] && mv -f "$d/token.new" "$d/token" && echo "written on hal as $(id -un), $n bytes" || { rm -f "$d/token.new"; echo "nothing written on hal as $(id -un); existing token kept" >&2; exit 1; }' || rc=1
   unset tok
   if [ "$rc" = 0 ]; then echo "token written for david"; else echo "FAILED for david; see above" >&2; false; fi
 fi
