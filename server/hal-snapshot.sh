@@ -41,6 +41,7 @@ for ((i = 0; i < count; i++)); do
   case $db in /*) ;; *) fail "database entry $((i + 1)) must be absolute" ;; esac
   case $db in *$'\t'*) fail "database entry $((i + 1)) contains a tab" ;; esac
   [ -f "$db" ] && [ -r "$db" ] || fail "database entry $((i + 1)) is missing or unreadable"
+  [ -s "$db" ] || fail "database entry $((i + 1)) is empty"
   name=${db##*/}; name=${name%.db}
   case $name in ''|.*|*[!A-Za-z0-9._-]*) fail "database entry $((i + 1)) has an unsupported filename" ;; esac
   names[$i]=$name; finals[$i]=$snapshot_folder/$name-$TODAY.db
@@ -49,15 +50,20 @@ for ((i = 0; i < count; i++)); do
     [ "${folded[$i]}" != "${folded[$j]}" ] || fail "database entries $((j + 1)) and $((i + 1)) share a snapshot name"
   done
 done
-/bin/mkdir -p "$snapshot_folder" || fail 'cannot create snapshot folder'
 canonical() { /usr/bin/python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
-folder_real=$(canonical "$snapshot_folder") || fail 'cannot resolve snapshot folder'
-[ "$folder_real" != / ] || fail 'snapshot_folder cannot resolve to the root folder'
+if [ -d "$snapshot_folder" ]; then
+  for db in "${databases[@]}"; do
+    resolved=$(canonical "$db") || fail 'cannot resolve database path'
+    parent=${resolved%/*}; [ -n "$parent" ] || parent=/
+    while :; do
+      [ ! "$parent" -ef "$snapshot_folder" ] || fail 'a database source is inside the snapshot folder'
+      [ "$parent" != / ] || break
+      parent=${parent%/*}; [ -n "$parent" ] || parent=/
+    done
+  done
+fi
+/bin/mkdir -p "$snapshot_folder" || fail 'cannot create snapshot folder'
 /bin/chmod 700 "$snapshot_folder" || fail 'cannot secure snapshot folder'
-for db in "${databases[@]}"; do
-  db_real=$(canonical "$db") || fail 'cannot resolve database path'
-  case $db_real in "$folder_real"/*) fail 'a database source is inside the snapshot folder' ;; esac
-done
 
 MANIFEST=$snapshot_folder/.hal-snapshot-manifest
 manifest=()

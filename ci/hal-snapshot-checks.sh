@@ -69,6 +69,19 @@ cp "$CONFIG" "$T/config.saved"; printf 'snapshot_folder=%s\ndatabase=%s\n' "$SNA
 check 'dated live source inside the destination is rejected and preserved' '[ $RC != 0 ] && cmp -s "$T/unmanaged.db" "$SNAP/source-2020-01-01.db"'
 mv "$T/config.saved" "$CONFIG"
 
+before=$(names); cp "$SNAP/source-2026-12-30.db" "$T/empty-existing.db"; pings=$(wc -l < "$MARK" | tr -d ' ')
+printf 'snapshot_folder=%s\ndatabase=%s\nping_url=placeholder\n' "$SNAP" "$DB" > "$CONFIG"; : > "$DB"; DATE=2027-01-02; run
+check 'emptied source fails without changing snapshots or sending a ping' '[ $RC != 0 ] && [ "$(names)" = "$before" ] && cmp -s "$T/empty-existing.db" "$SNAP/source-2026-12-30.db" && [ "$(wc -l < "$MARK" | tr -d " ")" = "$pings" ]'
+
+mkdir -p "$T/case/CaseDest"; mkdb "$T/case/CaseDest/inside.db" inside; chmod 750 "$T/case/CaseDest"; cp "$T/case/CaseDest/inside.db" "$T/case-source.db"
+printf 'snapshot_folder=%s\ndatabase=%s\n' "$T/case/casedest" "$T/case/CaseDest/inside.db" > "$T/case-config"; CONFIG=$T/case-config; DATE=2027-01-03
+if [ -d "$T/case/casedest" ]; then
+  run
+  check 'case-aliased destination fails before changing source or folder mode' '[ $RC != 0 ] && cmp -s "$T/case-source.db" "$T/case/CaseDest/inside.db" && [ "$(/usr/bin/stat -f %Lp "$T/case/CaseDest")" = 750 ]'
+else
+  echo 'skip - case-aliased destination check (case-sensitive test volume)'
+fi
+
 sed "s|@HOME@|$H|g" "$REPO/server/dev.hal.snapshot.plist.in" > "$T/dev.hal.snapshot.plist"
 check 'LaunchAgent template renders as a valid plist' 'plutil -lint -s "$T/dev.hal.snapshot.plist"'
 echo "hal-snapshot checks: $pass passed, $fail failed"
