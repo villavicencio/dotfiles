@@ -1040,6 +1040,35 @@ move doesn't stop one.
 
 After changing any of the three scripts, run `ci/hal-shared-clone-checks.sh`.
 
+### Hermes turns interrupted by a host reboot
+
+On hal the `dev.hal.hermes-boot-recovery` LaunchAgent runs as david when automatic
+login starts the GUI session. It waits for the default Hermes gateway and its session
+store to be ready on the new boot. It reads the admissions database and acknowledges
+only `unknown` admissions from older gateway owners, using `hermes sessions discard
+--yes` with explicit admission IDs. If another gateway process has already restarted
+during this boot before the first recovery scan, its lost turns can be included too.
+Started, queued and already settled admissions are left alone. The lost input is
+never replayed.
+
+The completion stamp and pending notices live in the owner-only
+`~/.local/state/hal-hermes-boot-recovery/` directory. The Orca automation
+“Report Hermes turns lost on hal reboot” checks for pending notices and posts each
+affected session title to Infrastructure Home, asking David to resend his last
+request. If a post is delayed, the notice remains on disk. A boot with no unfinished
+work and no old unknown admissions creates no new notices. Reconciling unfinished work
+can create a notice without a new discard. Earlier unacknowledged notices survive the reboot.
+
+For the next authorized reboot, verify `david` owns the console after automatic login,
+then check the job's exit and run
+`/usr/bin/python3 ~/.local/bin/hal-hermes-boot-recovery.py --verified` from the
+post-boot check. Successful verification means the recovery pass finished on the
+current boot. Test the lost-turn branch only with a separate temporary HOME containing
+a synthetic default gateway status and admissions database under `.hermes/`, a stub
+`.local/bin/hermes` and its own recovery state directory. Selecting another Hermes
+profile under david's live HOME does not isolate this job. Never run the mutation test
+against the live database.
+
 ### Orca and Obscura after power loss
 
 On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent keeps the active
