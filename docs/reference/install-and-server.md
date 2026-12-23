@@ -113,6 +113,60 @@ and `admin` accounts and their homes were removed on 2026-12-18.
 | OrbStack and Obscura | OrbStack started headless (`orbctl start`); `dev.hal.container-watchdog` restarts it; container `browse-gateway-http` on 127.0.0.1:8080, created by browse-gateway's `scripts/deploy/launch-http.sh` with `~/browse-gateway-deploy.env` | Same image id, loaded from the old account's OrbStack; `~/vault` and `~/.hermes/.openclaw-shim/{.browse-gateway-env,consumers.json}` copied owner-only, with the vault path line rewritten |
 | Homebrew | `$BREW_PREFIX` owned by `david:staff` | — |
 
+### Nightly SQLite snapshots
+
+`server/hal-snapshot.sh` reads `~/.config/hal-backup/databases`, copies each configured
+SQLite database with `.backup`, and checks every copy before publishing any of them as
+`<name>-<YYYY-MM-DD>.db`. After every database succeeds, it keeps the newest seven dated
+copies of each. Its private manifest records the source and filename of every copy it may
+rotate; matching files it did not create are left alone. The folder and manifest are only
+accessible by their owner, and copies are mode 600. Missing or unreadable sources fail
+without creating an empty database or rotating old copies.
+
+The LaunchAgent runs at 03:17 local time every day and logs to
+`~/Library/Logs/hal-snapshot.log`. `./install` does not install these files.
+
+The machine-local configuration is one `key=value` per line. Paths are absolute; repeat
+`database` for more than one source. Use a dedicated destination containing no sources.
+Source basenames may contain only letters, digits, dots, underscores and hyphens, cannot
+start with a dot, and must produce unique snapshot names case-insensitively after a trailing
+`.db` is stripped. Blank lines and lines starting with `#` are ignored. With no `ping_url`,
+the job makes no notification request.
+
+```
+snapshot_folder=/absolute/path/to/snapshots
+database=/absolute/path/to/source.db
+# ping_url=<optional notification URL>
+```
+
+A same-day rerun checks and reuses copies already recorded in the manifest, so a failed
+second source, rotation or notification can be fixed and retried. An existing dated file not
+recorded for that source is never adopted or overwritten.
+
+For a first install, use the merged files in `~/Projects/Personal/dotfiles` as `david`:
+
+1. Check `git -C ~/Projects/Personal/dotfiles branch --show-current` prints `master`, pull
+   with `git -C ~/Projects/Personal/dotfiles pull --ff-only`, and compare `git -C
+   ~/Projects/Personal/dotfiles rev-parse HEAD` with the merge commit.
+2. Confirm the destination script, plist and job do not already exist. Create `~/bin`,
+   `~/Library/LaunchAgents` and `~/.config/hal-backup`; make the last one mode 700.
+3. Copy `server/hal-snapshot.sh` to `~/bin/hal-snapshot.sh` with mode 755. Create the
+   configuration with the machine's real paths and make it mode 600.
+4. Replace each `@HOME@` in `server/dev.hal.snapshot.plist.in` with `$HOME`, write
+   `~/Library/LaunchAgents/dev.hal.snapshot.plist.new`, run `plutil -lint` on that named
+   file, then rename it to `dev.hal.snapshot.plist` without replacing an existing file.
+5. Run `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.hal.snapshot.plist`.
+   `launchctl print gui/$(id -u)/dev.hal.snapshot` must succeed.
+6. Run `launchctl kickstart gui/$(id -u)/dev.hal.snapshot`. For up to five minutes, check
+   the job's `last exit code`: stop on a nonzero result and wait while it is still running;
+   it must finish at 0. Require the dated copy to exist and be nonempty before running
+   `sqlite3 <snapshot> 'PRAGMA integrity_check;'` (expect `ok`) and a `SELECT count(*)`
+   against a known source table (expect the source's count).
+
+Run `ci/hal-snapshot-checks.sh` after changing the script or plist. It pins every job to
+scratch databases, configuration and executables in a temporary folder, and stubs the
+notification command, so it never uses the live database or network.
+
 ### LM Studio start-up files on hal (VIL-1065)
 
 Three files decide which LM Studio models hal keeps in memory. They run from outside this
