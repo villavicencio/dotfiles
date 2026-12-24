@@ -699,7 +699,7 @@ This uses the running LM Studio server and does not rerun the startup script.
 | `hal-as-hal` on the Mac (after "Setup on the personal Mac") | `hal` | the Mac's main key | Claude and Codex sessions that run their own SSH commands as `hal`; David too |
 | `hal-as-hal` on hal, as `david` (after "Setup on hal") | `hal` | `david`'s `~/.ssh/hal-as-hal` on hal, which `hal` accepts only from 127.0.0.1 and ::1 | The same, for sessions on hal (they run as `david`) |
 | `hal-orca` | `hal` | `~/.ssh/hal-orca` | Orca's `hal-orca` environment only (its server on hal runs as `hal`) |
-| `hal-svc` | `david`, then `sudo -u hal -i` | the main key, then David's password | David by hand |
+| `hal-svc` | `david` | the Mac's main key | Orca on the MacBook connecting to hal's Orca server; keep it in the MacBook's SSH settings |
 
 `hal-as-hal` exists only where its setup below has been done: on the personal Mac, or on hal
 as `david`. Until then the alias is missing there, and that machine's key is not on `hal`'s
@@ -713,8 +713,8 @@ tabs log in as `david` and run Atlas's tmux session as `david`, with no `sudo`
 Rules:
 
 - A Claude or Codex session that runs its own SSH commands as `hal` uses `hal-as-hal`, on the
-  Mac and on hal alike. Never `hal-orca`, which is Orca's key, and never `hal-svc`, which
-  needs David's password.
+  Mac and on hal alike. Never `hal-orca`, which is Orca's key; leave `hal-svc` to the MacBook
+  Orca app.
 - David's `atlas` launcher opens an Orca tab on the `hal-svc` environment, which logs in as
   `david`, and runs Atlas there as `david` with no `sudo` (`zsh/functions/atlas.sh`,
   `docs/reference/hermes-commands.md`; VIL-1812).
@@ -1071,14 +1071,22 @@ against the live database.
 
 ### Orca and Obscura after power loss
 
-On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent keeps the active
-managed Orca build listening on all interfaces at port 6801 (`0.0.0.0:6801`). Its launcher follows
-`~/.orca-remote/orcad-active.json` and requires a same-user active Orca PID to own the IPv4
-wildcard listener `*:6801`; at readiness that PID must be its child. An unrelated listener on
-another address is ignored when a matching wildcard listener exists. Without one, the launcher
-reports an error. After a replacement wins Orca's native profile lock and passes those checks, it
-archives the previous managed markers and refused, owner-only sockets for dead processes in a
-private `~/.orca-remote/stale-startup-*` folder.
+On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent watches
+`~/.orca-remote/orcad-active.json`. While `~/.orca-remote/.orcad-activation-transaction` exists
+(file or folder), it waits: a pre-boot transaction is abandoned, while a same-boot one stays
+pending until unchanged for 24 hours, so a slow update cannot overlap a start and a crashed
+updater cannot fence launchd forever. It logs once when waiting starts and once when it ends,
+and rechecks before moving stale files and before starting Orca.
+
+When the active build's healthy same-user Orca listens only on loopback, the launcher reads only
+`boundEndpoint` and optional `health.pid` from that build's `.orcad-readiness` (which holds
+pairing secrets and is never printed), verifies the same-user `orcad.js` listener, and relays TCP
+from port 6801 on hal's Tailscale IPv4 address only (never `0.0.0.0`) to that loopback endpoint.
+It closes the relay when that Orca stops or before starting Orca on 6801, and never restarts a
+running Orca. An active same-user Orca owning `0.0.0.0:6801` is left alone; otherwise, any
+listener on 6801 makes the launcher wait instead of erroring. After a replacement wins Orca's native profile
+lock and passes those checks, it archives previous managed markers and refused, owner-only
+sockets for dead processes in a private `~/.orca-remote/stale-startup-*` folder.
 
 To stage the job on hal as david from the Dotfiles checkout:
 
@@ -1111,8 +1119,10 @@ To stage the job on hal as david from the Dotfiles checkout:
 )
 ```
 
-Staging a newer copy while the job is running leaves the current process in place. The next login
-uses the staged plist and launcher.
+Staging a newer copy while the job is running leaves the current process in place. To replace
+only a waiting job process, confirm its log ends on the transaction wait message and its job PID
+has no `orcad.js` child, then run `launchctl kickstart -k "gui/$(id -u)/dev.hal.orcad"`.
+Otherwise leave the running job alone; the next login uses the staged plist and launcher.
 
 Check the job with `launchctl print "gui/$(id -u)/dev.hal.orcad"` and its log at
 `~/Library/Logs/orcad-start.log`. Before a managed Orca update that stops or replaces the server,

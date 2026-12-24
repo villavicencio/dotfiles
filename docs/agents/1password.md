@@ -85,7 +85,9 @@ After changing `bin/op-agent`, run `ci/op-agent-checks.sh` (a stub `op`; no acco
 **The token file on hal, for `david`.** The section above explains what `david`'s copy exposes.
 Run this from the personal Mac, in a terminal with `op signin` done. The token goes from your
 1Password straight into the file over SSH and is never shown. `ssh hal` logs in as `david`
-with the Mac's main key. No other login account remains on hal.
+with the Mac's main key. The `hal-svc` SSH alias is the MacBook Orca app's connection to hal's
+Orca server; it also logs in as `david` with the Mac's main key and stays in the MacBook's SSH
+settings. No other login account remains on hal.
 ```bash
 tok="$(op item get "hal-agents service account" --fields label=credential --reveal)"; st=$?
 if [ "$st" != 0 ] || [ "${tok#ops_}" = "$tok" ]; then
