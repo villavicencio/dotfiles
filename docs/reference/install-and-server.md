@@ -1072,21 +1072,27 @@ against the live database.
 ### Orca and Obscura after power loss
 
 On hal, david auto-logs in after macOS boots. The `dev.hal.orcad` LaunchAgent watches
-`~/.orca-remote/orcad-active.json`. While `~/.orca-remote/.orcad-activation-transaction` exists
-(file or folder), it waits: a pre-boot transaction is abandoned, while a same-boot one stays
-pending until unchanged for 24 hours, so a slow update cannot overlap a start and a crashed
-updater cannot fence launchd forever. It logs once when waiting starts and once when it ends,
-and rechecks before moving stale files and before starting Orca.
+`~/.orca-remote/orcad-active.json`. While `~/.orca-remote/.orcad-activation-transaction` exists, it waits:
+pre-boot transactions are abandoned; a same-boot one defers startup until its newest timestamp is 24 hours
+old, even if an updater still runs. It logs wait start/end once and rechecks before moving stale files,
+publishing markers and starting Orca; checks do not lock, so an update starting between a check and a write
+or start is missed.
 
-When the active build's healthy same-user Orca listens only on loopback, the launcher reads only
-`boundEndpoint` and optional `health.pid` from that build's `.orcad-readiness` (which holds
-pairing secrets and is never printed), verifies the same-user `orcad.js` listener, and relays TCP
-from port 6801 on hal's Tailscale IPv4 address only (never `0.0.0.0`) to that loopback endpoint.
-It closes the relay when that Orca stops or before starting Orca on 6801, and never restarts a
-running Orca. An active same-user Orca owning `0.0.0.0:6801` is left alone; otherwise, any
-listener on 6801 makes the launcher wait instead of erroring. After a replacement wins Orca's native profile
-lock and passes those checks, it archives previous managed markers and refused, owner-only
-sockets for dead processes in a private `~/.orca-remote/stale-startup-*` folder.
+When a healthy same-user Orca listens only on `127.0.0.1`, the launcher reads only `boundEndpoint` and
+optional `health.pid` from `.orcad-readiness` (never printed; pairing secrets), requires a matching
+same-user `orcad.js` `127.0.0.1` listener, and runs tailnet-only
+`tailscale serve --bg --tcp=6801 tcp://127.0.0.1:<port>` (or
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale` when `tailscale` is off the job PATH). It runs
+`tailscale serve --tcp=6801 off` for a same-user Orca on `*:6801` or before starting Orca. Serve runs only
+when the wanted route differs from the last set; the last is unknown at job start, so the first pass
+corrects a stale route. Failures and timeouts are logged once and retried later, never blocking Orca
+startup; `off` with no route succeeds. Before a route or starting Orca, one occupancy check requires `lsof`
+success, probes `127.0.0.1` for listeners hidden from it, allows a verified loopback Orca on 6801, and waits
+for any other listener on 6801. A same-user Orca on `0.0.0.0:6801` is left alone. After winning Orca's
+profile lock and passing these checks, a replacement archives old markers and refused owner-only
+dead-process sockets in `~/.orca-remote/stale-startup-*`.
+
+For `server/orcad-start.py` changes, run `ci/orcad-start-checks.sh`; CI's `macos-server` job runs it too.
 
 To stage the job on hal as david from the Dotfiles checkout:
 
@@ -1119,10 +1125,9 @@ To stage the job on hal as david from the Dotfiles checkout:
 )
 ```
 
-Staging a newer copy while the job is running leaves the current process in place. To replace
-only a waiting job process, confirm its log ends on the transaction wait message and its job PID
-has no `orcad.js` child, then run `launchctl kickstart -k "gui/$(id -u)/dev.hal.orcad"`.
-Otherwise leave the running job alone; the next login uses the staged plist and launcher.
+Staging a newer copy leaves the running process in place. To replace only a waiting job process,
+confirm its log ends on the transaction wait message and its job PID has no `orcad.js` child,
+then run `launchctl kickstart -k "gui/$(id -u)/dev.hal.orcad"`; otherwise the next login uses it.
 
 Check the job with `launchctl print "gui/$(id -u)/dev.hal.orcad"` and its log at
 `~/Library/Logs/orcad-start.log`. Before a managed Orca update that stops or replaces the server,
@@ -1158,7 +1163,8 @@ container, carry forward this Docker argument:
 
 Keep the separate consumers and credential vault bind mounts. Check `docker inspect
 browse-gateway-http` for the mount and use `hermes mcp test browse-gateway` to verify authenticated
-tool discovery. For a host reboot check, observe hal from another machine and check that Orca's
-server PID is a child of the launch job. Run `/usr/sbin/lsof -nP -iTCP:6801 -sTCP:LISTEN -Fp -Ft
--Fn` and require that PID's record to contain `tIPv4` and `n*:6801` before relying on the MacBook’s
-Orca client to connect.
+tool discovery. For a host reboot check, observe hal from another machine and confirm the MacBook's
+Orca client connects. On hal, run `/usr/sbin/lsof -nP -iTCP:6801 -sTCP:LISTEN -Fp -Ft -Fn` and check:
+- launcher-started wildcard Orca: log says `Orca listening on 0.0.0.0:6801 as PID N`, N is the job's `orcad.js` child and owns `tIPv4` `n*:6801`;
+- existing wildcard Orca: another parent's same-user `orcad.js` owns `n*:6801`, with no start line in this boot's log;
+- routed loopback Orca: `Tailscale serve status` (app binary) forwards 6801 to `tcp://127.0.0.1:<port>`, a same-user `orcad.js` owns that `127.0.0.1:<port>` from `.orcad-readiness`, nothing owns `*:6801`, and the MacBook client connects.
