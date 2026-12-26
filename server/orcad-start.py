@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Start the active hal-svc Orca build under launchd after david logs in."""
+"""Start the active hal-svc Orca build or its Tailscale route under launchd."""
 
 import errno
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import socket
 import stat
@@ -17,6 +18,9 @@ import time
 
 PORT = 6801
 MARKERS = (".orcad-pid", ".orcad-pid-boot", ".orcad-pid-machine", ".orcad-readiness")
+TRANSACTION = ".orcad-activation-transaction"
+TRANSACTION_QUIET = 24 * 60 * 60
+TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 
 
 def sysctl(name):
@@ -31,14 +35,23 @@ def live_orcad_pid(pid):
     return any(Path(arg).name == "orcad.js" for arg in report.stdout.split())
 
 
+def lsof(port):
+    try:
+        report = subprocess.run(
+            ["/usr/sbin/lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp", "-Ft", "-Fn"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("Could not inspect listening sockets") from error
+    if report.returncode not in (0, 1) or (report.returncode == 1 and report.stderr.strip()):
+        raise RuntimeError("Could not inspect listening sockets")
+    return report.stdout
+
+
 def listener_is_orcad(port, runtime, pid=None):
-    report = subprocess.run(
-        ["/usr/sbin/lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp", "-Ft", "-Fn"],
-        capture_output=True, text=True, check=False,
-    )
     listeners = []
     listener = kind = None
-    for line in report.stdout.splitlines():
+    for line in lsof(port).splitlines():
         if line.startswith("p"):
             listener = line[1:]
         elif line.startswith("t"):
@@ -64,8 +77,121 @@ def listener_exists(port):
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=1):
             return True
-    except ConnectionRefusedError:
+    except OSError as error:
+        return not isinstance(error, ConnectionRefusedError)
+
+
+def listeners(port):
+    found, pid, kind = [], None, None
+    for line in lsof(port).splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        elif line.startswith("t"):
+            kind = line[1:]
+        elif line.startswith("n") and pid:
+            found.append((pid, kind, line[1:]))
+    return found
+
+
+def readiness_target(runtime):
+    try:
+        fd = os.open(runtime / ".orcad-readiness", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            raw = None
+            if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
+                raw = b""
+                while len(raw) <= 262144 and (chunk := os.read(fd, 262145 - len(raw))):
+                    raw += chunk
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    if raw is None or len(raw) > 262144:
+        return None
+    for line in raw.decode(errors="replace").splitlines():
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or data.get("type") != "orca_server_ready":
+            continue
+        endpoint, health = data.get("boundEndpoint"), data.get("health")
+        pid = health.get("pid") if isinstance(health, dict) else None
+        if (not isinstance(endpoint, str) or (health is not None and not isinstance(health, dict))
+                or (pid is not None and (isinstance(pid, bool) or not isinstance(pid, int)))):
+            continue
+        match = re.fullmatch(r"wss?://127\.0\.0\.1:([0-9]+)(?:[/?#].*)?", endpoint)
+        if match and 0 < int(match[1]) < 65536:
+            return int(match[1]), pid
+    return None
+
+
+def loopback_target(runtime):
+    ready = readiness_target(runtime)
+    if ready is None:
+        return None
+    port, expected = ready
+    entries = listeners(port)
+    owners = {owner for owner, _, _ in entries}
+    if len(owners) != 1 or any((kind, name) != ("IPv4", f"127.0.0.1:{port}")
+                               for _, kind, name in entries):
+        return None
+    owner = owners.pop()
+    if not owner.isdigit() or (expected is not None and int(owner) != expected):
+        return None
+    identity = subprocess.run(["/bin/ps", "-ww", "-p", owner, "-o", "uid=,command="],
+                              capture_output=True, text=True, check=False).stdout.split(maxsplit=1)
+    if (len(identity) == 2 and identity[0] == str(os.getuid())
+            and f" {runtime / 'orcad.js'} " in f" {identity[1].strip()} "):
+        return port, int(owner)
+    return None
+
+
+def port_occupied(port, target=None):
+    entries = listeners(port)
+    if target is None or target[0] != port or not entries:
+        return bool(entries) or listener_exists(port)
+    return any((owner, kind, name) != (str(target[1]), "IPv4", f"127.0.0.1:{port}")
+               for owner, kind, name in entries)
+
+
+def transaction_pending(remote, boot, now):
+    # Pre-boot abandoned; same-boot pending until its newest timestamp is 24h old.
+    path = remote / TRANSACTION
+    try:
+        entry = path.lstat()
+    except FileNotFoundError:
         return False
+    newest = entry.st_mtime
+    if stat.S_ISDIR(entry.st_mode):
+        for child in path.rglob("*"):
+            try:
+                newest = max(newest, child.lstat().st_mtime)
+            except FileNotFoundError:
+                pass
+    return newest >= boot and now - newest < TRANSACTION_QUIET
+
+
+def apply_route(state, wanted):
+    if state["last"] == wanted:
+        return
+    args = (["serve", f"--tcp={PORT}", "off"] if wanted == "off" else
+            ["serve", "--bg", f"--tcp={PORT}", f"tcp://127.0.0.1:{wanted}"])
+    try:
+        report = subprocess.run([shutil.which("tailscale") or TAILSCALE, *args],
+                                capture_output=True, text=True, timeout=10)
+        ok = report.returncode == 0 or (wanted == "off"
+                                        and "serve config does not exist" in report.stderr)
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    if ok:
+        state.update(last=wanted, failed=None)
+        return
+    state["last"] = None
+    if state["failed"] != wanted:
+        print("Tailscale serve route update failed; will retry", flush=True)
+        state["failed"] = wanted
 
 
 def atomic_write(path, value):
@@ -84,6 +210,8 @@ def atomic_write(path, value):
 def quarantine_stale(remote, runtime, profile, boot, current_pid):
     # Only the server that acquired Orca's native profile lock reaches
     # readiness. A losing launch must never touch the winner's state.
+    if transaction_pending(remote, boot, time.time()):
+        return False
     stale = {}
     for name in MARKERS:
         path = runtime / name
@@ -116,6 +244,8 @@ def quarantine_stale(remote, runtime, profile, boot, current_pid):
     if stale:
         backup = Path(tempfile.mkdtemp(prefix="stale-startup-", dir=remote))
         for path, inspected in stale.items():
+            if transaction_pending(remote, boot, time.time()):
+                return False
             try:
                 current = path.lstat()
             except FileNotFoundError:
@@ -124,13 +254,16 @@ def quarantine_stale(remote, runtime, profile, boot, current_pid):
                 raise RuntimeError(f"Orca state changed during startup: {path.name}")
             path.rename(backup / path.name)
         print(f"Quarantined stale Orca state in {backup}", flush=True)
+    return True
 
 
-def start(remote, runtime, node, profile, boot, machine):
+def start(remote, runtime, node, profile, boot, machine, route=None):
     with tempfile.TemporaryFile(mode="w+") as ready:
         child = None
         try:
             signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            if transaction_pending(remote, boot, time.time()):
+                return None
             child = subprocess.Popen(
                 [str(node), "--disable-wasm-trap-handler", "--wasm-max-mem-pages=1024",
                  "--max-semi-space-size=8", str(runtime / "orcad.js"),
@@ -145,10 +278,7 @@ def start(remote, runtime, node, profile, boot, machine):
             offset = 0
             for elapsed in range(61):
                 if child.poll() is not None:
-                    size = os.fstat(ready.fileno()).st_size
-                    tail = os.pread(ready.fileno(), 65536, max(0, size - 65536))
-                    for line in tail.decode(errors="replace").splitlines()[-5:]:
-                        print(f"Orca output: {line[:400]}", flush=True)
+                    print(f"Orca exited with status {child.returncode} before readiness", flush=True)
                     return child.returncode or 1
                 # pread leaves the child's offset alone. Retain a partial line
                 # so readiness can straddle reads or follow lengthy diagnostics.
@@ -167,7 +297,10 @@ def start(remote, runtime, node, profile, boot, machine):
                             continue
                         if not listener_is_orcad(PORT, runtime, child.pid):
                             raise RuntimeError("Orca readiness did not match the active listener")
-                        quarantine_stale(remote, runtime, profile, boot, child.pid)
+                        if not quarantine_stale(remote, runtime, profile, boot, child.pid):
+                            return None
+                        if transaction_pending(remote, boot, time.time()):
+                            return None
                         if child.poll() is not None or not listener_is_orcad(PORT, runtime, child.pid):
                             raise RuntimeError("Orca listener changed during startup")
                         atomic_write(runtime / ".orcad-pid-boot", f"darwin:{boot}\n{machine}\n\n")
@@ -175,7 +308,13 @@ def start(remote, runtime, node, profile, boot, machine):
                         atomic_write(runtime / ".orcad-readiness", record.decode() + "\n")
                         atomic_write(runtime / ".orcad-pid", f"{child.pid}\n")
                         print(f"Orca listening on 0.0.0.0:{PORT} as PID {child.pid}", flush=True)
-                        return child.wait()
+                        while True:
+                            if route is not None:
+                                apply_route(route, "off")
+                            try:
+                                return child.wait(timeout=1)
+                            except subprocess.TimeoutExpired:
+                                pass
                 if elapsed < 60:
                     time.sleep(1)
             raise RuntimeError("Orca did not report readiness within 60 seconds")
@@ -200,7 +339,17 @@ def main():
         ["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], text=True
     )
     machine = re.search(r'"IOPlatformUUID"\s*=\s*"([a-fA-F0-9-]+)"', platform)[1].lower()
+    route, waiting = {"last": None, "failed": None}, False
     while True:
+        if transaction_pending(remote, boot, time.time()):
+            if not waiting:
+                print("Waiting for Orca activation transaction to clear", flush=True)
+                waiting = True
+            time.sleep(1)
+            continue
+        if waiting:
+            print("Orca activation transaction cleared", flush=True)
+            waiting = False
         active = json.loads((remote / "orcad-active.json").read_text())["active"]
         if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}\+[a-zA-Z0-9.-]+", active):
             raise ValueError("Invalid active Orca build")
@@ -209,11 +358,31 @@ def main():
         if not re.fullmatch(r"[a-zA-Z0-9.-]+", runtime_node):
             raise ValueError("Invalid Orca Node runtime")
         node = remote / "runtimes" / f"node-{runtime_node}" / "bin/node"
-        if not listener_exists(PORT):
-            return start(remote, runtime, node, profile, boot, machine)
-        if not listener_is_orcad(PORT, runtime):
-            raise RuntimeError(f"Port {PORT} is occupied by a different listener")
-        time.sleep(15)
+        try:
+            if listener_is_orcad(PORT, runtime):
+                apply_route(route, "off")
+                time.sleep(15)
+                continue
+            target = loopback_target(runtime)
+            if target is None:
+                if port_occupied(PORT):
+                    time.sleep(1)
+                    continue
+                apply_route(route, "off")
+            elif port_occupied(PORT, target):
+                time.sleep(1)
+                continue
+            else:
+                apply_route(route, target[0])
+                time.sleep(1)
+                continue
+        except (RuntimeError, OSError):
+            time.sleep(1)
+            continue
+        result = start(remote, runtime, node, profile, boot, machine, route)
+        if result is not None:
+            return result
+        time.sleep(1)
 
 
 if __name__ == "__main__":

@@ -349,6 +349,9 @@ jobs:
       - name: S1 — static checks (Brewfile.server, profile validation)
         run: ci/server-profile-checks.sh static
 
+      - name: S1b — Orca launcher checks
+        run: ci/orcad-start-checks.sh
+
       - name: Pin Homebrew's cache to the runner's real home
         # An absolute path, set before HOME moves to the simulated home below.
         # The cache step's post-job save runs after that move, so a `~` path
