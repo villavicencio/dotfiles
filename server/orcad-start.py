@@ -187,7 +187,9 @@ def apply_route(state, wanted):
         ok = False
     if ok:
         state.update(last=wanted, failed=None)
-    elif state["failed"] != wanted:
+        return
+    state["last"] = None
+    if state["failed"] != wanted:
         print("Tailscale serve route update failed; will retry", flush=True)
         state["failed"] = wanted
 
@@ -255,7 +257,7 @@ def quarantine_stale(remote, runtime, profile, boot, current_pid):
     return True
 
 
-def start(remote, runtime, node, profile, boot, machine):
+def start(remote, runtime, node, profile, boot, machine, route=None):
     with tempfile.TemporaryFile(mode="w+") as ready:
         child = None
         try:
@@ -276,13 +278,7 @@ def start(remote, runtime, node, profile, boot, machine):
             offset = 0
             for elapsed in range(61):
                 if child.poll() is not None:
-                    size = os.fstat(ready.fileno()).st_size
-                    tail = os.pread(ready.fileno(), 65536, max(0, size - 65536))
-                    if size > 65536:
-                        tail = tail.partition(b"\n")[2]
-                    for line in tail.decode(errors="replace").splitlines()[-5:]:
-                        if '"orca_server_ready"' not in line:
-                            print(f"Orca output: {line[:400]}", flush=True)
+                    print(f"Orca exited with status {child.returncode} before readiness", flush=True)
                     return child.returncode or 1
                 # pread leaves the child's offset alone. Retain a partial line
                 # so readiness can straddle reads or follow lengthy diagnostics.
@@ -312,7 +308,13 @@ def start(remote, runtime, node, profile, boot, machine):
                         atomic_write(runtime / ".orcad-readiness", record.decode() + "\n")
                         atomic_write(runtime / ".orcad-pid", f"{child.pid}\n")
                         print(f"Orca listening on 0.0.0.0:{PORT} as PID {child.pid}", flush=True)
-                        return child.wait()
+                        while True:
+                            if route is not None:
+                                apply_route(route, "off")
+                            try:
+                                return child.wait(timeout=1)
+                            except subprocess.TimeoutExpired:
+                                pass
                 if elapsed < 60:
                     time.sleep(1)
             raise RuntimeError("Orca did not report readiness within 60 seconds")
@@ -363,10 +365,10 @@ def main():
                 continue
             target = loopback_target(runtime)
             if target is None:
-                apply_route(route, "off")
                 if port_occupied(PORT):
                     time.sleep(1)
                     continue
+                apply_route(route, "off")
             elif port_occupied(PORT, target):
                 time.sleep(1)
                 continue
@@ -377,7 +379,7 @@ def main():
         except (RuntimeError, OSError):
             time.sleep(1)
             continue
-        result = start(remote, runtime, node, profile, boot, machine)
+        result = start(remote, runtime, node, profile, boot, machine, route)
         if result is not None:
             return result
         time.sleep(1)

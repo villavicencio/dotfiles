@@ -33,12 +33,17 @@ os.environ["PATH"] = BASE_PATH
 FAKE = tmp / "bin" / "tailscale"
 FAKE.write_text(f"""#!{sys.executable}
 import os, sys
-open(os.environ["FAKE_TS_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
+with open(os.environ["FAKE_TS_LOG"], "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
 mode = open(os.environ["FAKE_TS_MODE"]).read().strip()
 if mode == "fail":
     sys.stderr.write("boom\\n"); sys.exit(1)
 if mode == "absent":
     sys.stderr.write("serve config does not exist\\n"); sys.exit(1)
+if mode == "failonce":
+    if len(open(os.environ["FAKE_TS_LOG"]).read().splitlines()) == 1:
+        sys.stderr.write("temporary failure\\n"); sys.exit(1)
+    open(os.environ["FAKE_TS_RELEASE"], "w").write("1")
 """)
 FAKE.chmod(0o755)
 
@@ -216,23 +221,22 @@ def test_start_publishes_without_logging_secret():
     assert "Orca listening on 0.0.0.0:6801 as PID" in out
 
 
-def test_failure_log_drops_partial_record():
+def test_failure_log_omits_child_output():
     base, remote, runtime, profile = new_home("failout")
     node = base / "node"
     make_node(node, """
-import sys
-rec = b'{"type":"orca_server_ready","health":{"pid":1},"secret":"SUPERSECRET"}\\n'
-tail = rec[rec.index(b'"secret"'):]
-safe = b'{"type":"diagnostic","message":"safe"}\\n'
-tail += b'X' * (65536 - len(tail) - 1 - len(safe)) + b'\\n' + safe
-sys.stdout.buffer.write(b'P' * 100 + b'\\n' + tail)
-sys.stdout.buffer.flush()
-sys.exit(1)
+import json, sys
+print("diagnostic-safe", flush=True)
+rec = {"type": "orca_server_ready", "health": {"pid": 1},
+       "secret": "before" + chr(0x2028) + "SUPERSECRET"}
+print(json.dumps(rec, ensure_ascii=False), flush=True)
+sys.exit(3)
 """)
     code, out = capture(lambda: M.start(remote, runtime, node, profile, 1, "m"))
-    assert code == 1
-    assert "SUPERSECRET" not in out
-    assert "safe" in out
+    assert code == 3
+    assert "Orca exited with status 3 before readiness" in out
+    for text in ("SUPERSECRET", "diagnostic-safe", "Orca output"):
+        assert text not in out
     assert not (runtime / ".orcad-pid").exists()
 
 
@@ -385,7 +389,7 @@ def test_apply_route_and_tailscale():
         assert state == {"last": "off", "failed": None}
         modefile.write_text("fail")
         _, out = capture(lambda: M.apply_route(state, 4567))
-        assert state["last"] == "off" and state["failed"] == 4567
+        assert state == {"last": None, "failed": 4567}
         assert out.count("Tailscale serve route update failed") == 1
     log, modefile = ts_case("route-fallback", "ok")
     fallback = tmp / "fallback-tailscale"
@@ -398,6 +402,48 @@ def test_apply_route_and_tailscale():
         M.apply_route(state, "off")
         assert state["last"] == "off"
         assert log.read_text().strip() == "serve --tcp=6801 off"
+
+
+def test_apply_route_timeout_clears_last():
+    log, modefile = ts_case("route-timeout", "ok")
+    with env(FAKE_TS_LOG=log, FAKE_TS_MODE=modefile):
+        state = {"last": "off", "failed": None}
+        with patch.object(M.subprocess, "run",
+                          side_effect=M.subprocess.TimeoutExpired(["tailscale"], 10)):
+            _, out = capture(lambda: M.apply_route(state, 4567))
+        assert state == {"last": None, "failed": 4567}
+        assert out.count("Tailscale serve route update failed") == 1
+        M.apply_route(state, "off")
+        assert state == {"last": "off", "failed": None}
+        assert log.read_text().splitlines() == ["serve --tcp=6801 off"]
+
+
+def test_start_retries_off_while_child_runs():
+    base, remote, runtime, profile = new_home("startretry")
+    release = tmp / "startretry.release"
+    node = base / "node"
+    make_node(node, """
+import json, os, time
+open(os.path.join(os.getcwd(), "stub.pid"), "w").write(str(os.getpid()))
+print(json.dumps({"type": "orca_server_ready", "boundEndpoint": "ws://127.0.0.1:6543",
+                  "health": {"pid": os.getpid()}, "secret": "SUPERSECRET"}), flush=True)
+deadline = time.time() + 10
+while not os.path.exists(os.environ["FAKE_TS_RELEASE"]):
+    if time.time() > deadline:
+        raise SystemExit(2)
+    time.sleep(0.05)
+""")
+    log, modefile = ts_case("startretry", "failonce")
+    route = {"last": 4567, "failed": None}
+    with env(FAKE_TS_LOG=log, FAKE_TS_MODE=modefile, FAKE_TS_RELEASE=release), \
+            attrs(listener_is_orcad=lambda *a: True):
+        code, out = capture(lambda: M.start(remote, runtime, node, profile, 123, "machine", route))
+    assert code == 0
+    assert route == {"last": "off", "failed": None}
+    assert out.count("Tailscale serve route update failed") == 1
+    assert out.count("Orca listening on 0.0.0.0:6801 as PID") == 1
+    assert log.read_text().splitlines() == ["serve --tcp=6801 off", "serve --tcp=6801 off"]
+    assert (runtime / ".orcad-pid").read_text().strip() == (runtime / "stub.pid").read_text()
 
 
 class StopMain(Exception):
@@ -466,7 +512,7 @@ def test_main_routes_and_waits():
     assert occupied_calls == [(6801, (4321, 123)), (6801, (4322, 124)), (6801, None)]
     answers = iter([True, False])
     events = run_main("main-occupied", {"port_occupied": lambda *a: next(answers)})
-    assert events == [("route", "off"), ("sleep", 1), ("route", "off"), ("start",), ("return", 42)], events
+    assert events == [("sleep", 1), ("route", "off"), ("start",), ("return", 42)], events
     count = {"n": 0}
     def failing_listener(*args):
         count["n"] += 1
@@ -482,7 +528,7 @@ def test_main_routes_and_waits():
             raise OSError("probe failed")
         return False
     events = run_main("main-error2", {"port_occupied": failing_occupied})
-    assert events == [("route", "off"), ("sleep", 1), ("route", "off"), ("start",), ("return", 42)], events
+    assert events == [("sleep", 1), ("route", "off"), ("start",), ("return", 42)], events
     log, modefile = ts_case("main-route-fail", "fail")
     with env(FAKE_TS_LOG=log, FAKE_TS_MODE=modefile):
         out = io.StringIO()
@@ -493,18 +539,35 @@ def test_main_routes_and_waits():
     assert log.read_text().splitlines() == ["serve --tcp=6801 off"]
 
 
+def test_main_route_change_waits_for_clear_port():
+    checks = []
+    def occupied(port, target=None):
+        checks.append((port, target))
+        if len(checks) == 1:
+            return True
+        if len(checks) == 2:
+            raise OSError("probe failed")
+        return False
+    events = run_main("main-clear-port", {"port_occupied": occupied})
+    assert events == [("sleep", 1), ("sleep", 1), ("route", "off"), ("start",), ("return", 42)], events
+    assert checks == [(6801, None), (6801, None), (6801, None)]
+
+
 for label, fn in (
     ("transaction wait 24h rule and folder newest", test_transaction),
     ("quarantine rechecks before and during moves", test_quarantine),
     ("start waits before spawning", test_start_pending_before_spawn),
     ("start recheck terminates own child and publishes nothing", test_start_recheck_terminates_child),
     ("start publishes markers without logging readiness", test_start_publishes_without_logging_secret),
-    ("failure log drops truncated readiness record", test_failure_log_drops_partial_record),
+    ("failure log omits child output and logs exit status", test_failure_log_omits_child_output),
     ("readiness parsing is safe and bounded", test_readiness_parsing_and_safety),
     ("loopback target requires exact verified endpoint", test_loopback_exact_target),
     ("occupancy checks lsof errors and connection probe", test_port_occupancy_and_lsof),
     ("Serve routes, dedup, off no-route and failure retry", test_apply_route_and_tailscale),
+    ("Serve timeout clears last route so off retries", test_apply_route_timeout_clears_last),
+    ("start retries failed off while its child runs", test_start_retries_off_while_child_runs),
     ("main waits, routes and starts despite Serve failure", test_main_routes_and_waits),
+    ("main changes route only after port is verified free", test_main_route_change_waits_for_clear_port),
 ):
     check(label, fn)
 
