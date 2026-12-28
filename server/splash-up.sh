@@ -17,7 +17,15 @@ if [ -z "${KEY:-}" ]; then
   exit 1
 fi
 export SPLASH_API_KEY="$KEY"
-if [ "$(cat "$HOME/.config/hal-splash-model" 2>/dev/null)" = qwen ]; then
+choice_file="$HOME/.config/hal-splash-model"
+choice=
+if [ -e "$choice_file" ] || [ -L "$choice_file" ]; then
+  if [ ! -f "$choice_file" ] || ! choice=$(cat "$choice_file"); then
+    echo "splash-up: cannot read model choice from $choice_file" >&2
+    exit 1
+  fi
+fi
+if [ "$choice" = qwen ]; then
   model='unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'
   names=(qwen4-35b-a3b qwen3.6-35b-a3b muse-glimmer-1.5-30b)
 else
