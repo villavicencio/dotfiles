@@ -37,7 +37,7 @@ if out=$(DISPATCH_MODEL_FILE="$T/go.json" "$DM" normal_ticket_lead 2>&1) && prin
   jq -e '.agent == "opencode" and .model == "opencode-go/kimi-k3.1-pro" and .provider == "opencode_go"' >/dev/null; then
   ok "normal_ticket_lead -> go_kimi when opencode_go is available"
 else bad "normal_ticket_lead with opencode_go available (got: $out)"; fi
-expect small_ticket_lead splash/qwen4-35b-a3b
+expect small_ticket_lead splash/muse-glimmer-1.5-30b
 expect normal_ticket_lead opencode/deepseek-v4.1-flash-free
 expect overflow_lead opencode/deepseek-v4.1-flash-free
 expect fallback_lead gpt-6.2-sol

@@ -16,7 +16,7 @@
     "local_qwen": {
       "provider": "splash",
       "agent": "opencode",
-      "model": "splash/qwen4-35b-a3b",
+      "model": "splash/muse-glimmer-1.5-30b",
       "route": "docs/reference/hal-qwen-lead.md",
       "requires": "Eligible small ticket and acquisition of the shared Qwen slot on hal through the existing approved dispatch route. If busy or the route is unavailable, use the next eligible model."
     },
@@ -83,5 +83,5 @@
     "Apply existing ticket eligibility, local reservation, and explicit owner overrides. Preserve the dedicated MergeWren review route. If no eligible candidate is available, report the blocker.",
     "Available means selectable based on current evidence. It does not guarantee remaining quota. A missing limit reading is unknown. Share any confirmed limit or reset evidence with Head of Infrastructure."
   ],
-  "updated_date": "2026-12-20"
+  "updated_date": "2026-12-28"
 }

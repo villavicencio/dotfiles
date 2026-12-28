@@ -1,20 +1,23 @@
 # Dispatching a local Qwen Lead on hal
 
+Muse Glimmer 1.5 is the local model. The Qwen Lead name, slot and `local_qwen`
+routing key keep their existing names. See [Switch models](hal-splash.md#switch-models)
+for the commands to switch to Qwen and return to Muse Glimmer.
+
 Every Head uses the same launcher on hal as `david`. Keep using hosted OpenCode Go
 until existing unguarded local Qwen Leads have exited and all Heads have switched
 to this route. Let active Leads finish in place. The launcher cannot reserve
 capacity against a caller that bypasses it.
 
 1. Use the merged helper from hal's Dotfiles main checkout and an exact Orca
-   worktree on hal. Fill in the worktree, environment and configured Splash Qwen
-   model before running the following. Use `local` as the environment when the
+   worktree on hal. Fill in the worktree, environment before running the following. Use `local` as the environment when the
    coordinator already runs on hal. If your Run cannot adopt an existing
    terminal on that runtime, use hosted dispatch before creating a terminal.
 
    ```sh
    orca terminal create --environment <hal-environment> --worktree <hal-worktree> \
      --title "Local Qwen Lead" \
-     --command 'OPENCODE_CONFIG_CONTENT='\''{"model":"<splash-qwen-model>"}'\'' python3 ~/Projects/Personal/dotfiles/helpers/hal_qwen_lead.py opencode --standalone' --json
+     --command 'OPENCODE_CONFIG_CONTENT='\''{"model":"splash/muse-glimmer-1.5-30b"}'\'' python3 ~/Projects/Personal/dotfiles/helpers/hal_qwen_lead.py opencode --standalone' --json
    ```
 
 2. Check the exact returned terminal on that same environment with
