@@ -1,7 +1,6 @@
 #!/bin/bash
 # Splash local inference server for hal.
-# Serves the resident Qwen4-35B-A3B (Unsloth UD-Q4_K_M GGUF + DFlash2 draft) on 127.0.0.1:8000
-# as `qwen4-35b-a3b`, with `qwen3.6-35b-a3b` kept as an alias for older config references.
+# Serves Muse Glimmer by default, with Qwen4 available through ~/.config/hal-splash-model.
 # API key: SPLASH_API_KEY from ~/.hermes/.env (splash reads the SPLASH_API_KEY env var by default).
 set -u
 ENV_FILE="$HOME/.hermes/.env"
@@ -18,9 +17,25 @@ if [ -z "${KEY:-}" ]; then
   exit 1
 fi
 export SPLASH_API_KEY="$KEY"
-exec /opt/homebrew/bin/splash serve \
-  --model 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M' \
+choice_file="$HOME/.config/hal-splash-model"
+choice=
+if [ -e "$choice_file" ] || [ -L "$choice_file" ]; then
+  if [ ! -f "$choice_file" ] || ! choice=$(cat "$choice_file"); then
+    echo "splash-up: cannot read model choice from $choice_file" >&2
+    exit 1
+  fi
+fi
+if [ "$choice" = qwen ]; then
+  model='unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'
+  names=(qwen4-35b-a3b qwen3.6-35b-a3b muse-glimmer-1.5-30b)
+else
+  model='meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K'
+  names=(muse-glimmer-1.5-30b qwen4-35b-a3b qwen3.6-35b-a3b)
+fi
+exec splash serve \
+  --model "$model" \
   --port 8000 --host 127.0.0.1 \
-  --served-model-name qwen4-35b-a3b --served-model-name qwen3.6-35b-a3b --announce-served-name \
+  --served-model-name "${names[0]}" --served-model-name "${names[1]}" \
+  --served-model-name "${names[2]}" --announce-served-name \
   --idle-release off \
   --thinking-token-budget 6000

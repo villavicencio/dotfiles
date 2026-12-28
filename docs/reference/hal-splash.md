@@ -1,6 +1,7 @@
 # hal Splash
 
-Splash runs hal's local Qwen inference server on `127.0.0.1:8000`.
+Splash serves Muse Glimmer 1.5 by default on `127.0.0.1:8000`.
+The Qwen Lead name, slot and `local_qwen` routing key keep their existing names.
 
 Everything runs as `david`, who owns Homebrew's folder (`brew --prefix`) and must stay logged in at hal's desktop. Install `brew/Brewfile.server` before installing or updating Splash.
 `server/splash-up.sh` is a copy of the live `~/bin/splash-up.sh`; `server/dev.hal.splash.plist.in` is a template of the live `~/Library/LaunchAgents/dev.hal.splash.plist`. Change each tracked file together with its live counterpart; `./install` does not install the LaunchAgent.
@@ -37,8 +38,15 @@ done
 ```
 Restore an existing installation by copying each `.bak` over its original path and reloading the job. The first start downloads the model; the health poll allows 20 minutes.
 
+## Switch models
+
+Run as `david` after local jobs have finished. Both choices retain the other model's served names as aliases.
+
+- Back to Qwen: `echo qwen > ~/.config/hal-splash-model && launchctl kickstart -k gui/$(id -u)/dev.hal.splash`
+- Muse Glimmer again: `rm ~/.config/hal-splash-model && launchctl kickstart -k gui/$(id -u)/dev.hal.splash`
+
 ## Update
-First check that Qwen is idle, then run this block as `david`; launchd restarts the killed job:
+First check that Splash is idle, then run this block as `david`; launchd restarts the killed job:
 ```sh
 set -euo pipefail
 brew upgrade incoai/tap/splash
