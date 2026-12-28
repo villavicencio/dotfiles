@@ -22,4 +22,5 @@ exec /opt/homebrew/bin/splash serve \
   --model 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M' \
   --port 8000 --host 127.0.0.1 \
   --served-model-name qwen4-35b-a3b --served-model-name qwen3.6-35b-a3b --announce-served-name \
-  --idle-release off
+  --idle-release off \
+  --thinking-token-budget 6000
