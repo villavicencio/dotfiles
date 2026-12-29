@@ -333,7 +333,7 @@ one-line poll):
 - **An incremental round posts a placeholder first:** `MergeWren: no verdict — incremental
   round; full confirmation of <sha> queued`, then the full review of the same head about a
   minute later. A poll that stops at the first comment for the head reads no verdict as done.
-  The function checks only the `MergeWren:` verdict line, skips the placeholder and keeps
+  The function checks only the first verdict line starting with `MergeWren: ` or `Mergepike: `, skips the placeholder and keeps
   waiting. It skips only a `no verdict` line that names a full confirmation as `queued`. Any
   other `no verdict` line is final, and nothing follows it: `review incomplete`, a secret scan
   that didn't finish, or an incremental round with no confirmation queued (eagle-hover-save#2,

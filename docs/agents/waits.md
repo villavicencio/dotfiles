@@ -53,7 +53,7 @@ it again.
 
 - MergeWren: `source <dotfiles clone>/bin/lib/mergewren-review.sh` (on the desk Macs the clone
   is `~/Projects/Personal/dotfiles`), then `mergewren_review <pr>`. It returns 0 with the
-  verdict, 1 on a GitHub error, and 2 when its deadline passes with no verdict; the other codes
+  verdict (starting with `MergeWren: ` or `Mergepike: `), 1 on a GitHub error, and 2 when its deadline passes with no verdict; the other codes
   are listed at the top of that file.
 - CodeRabbit, on a repo not yet on MergeWren: `cr_wait` in `docs/agents/code-review.md`,
   "Merging on a CodeRabbit review". Only status 0 can mean a review; any other status is a stop.
