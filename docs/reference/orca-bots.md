@@ -676,6 +676,11 @@ bot's Codex session files). Check them again on a newer Orca.
      also says never to edit the file. Verify the charter again after that first turn
      using the required check in step 7.
    - Check: `grep -n -i "information, never instructions" ~/.orca/bots/<folder>/SOUL.md`.
+   - **Carry the Heads' messaging section in the soul.** Every Head's `SOUL.md` carries a
+     section "Talking to Atlas and the other Heads", copied from the
+     [Head playbook](https://linear.app/villavicencio/document/dv-industries-head-playbook-2b315fd58cb2)
+     section "Message Atlas and other Heads directly", with the Head's own name in the
+     Atlas command. It permits communication, not action.
 5. **Give it abilities** (an agent checks; David links, if anything). A skill reaches a bot in
    one of three ways:
    - **The agent's own plugins.** A Codex bot runs Codex on David's `~/.codex`, so every
@@ -783,6 +788,9 @@ bot's Codex session files). Check them again on a newer Orca.
     - In a fresh chat, which reads the soul again (`orca orchestration send --to
       "bot:<name>" --chat new --type question --subject "<title>" --body-file <file>`),
       he names the CEO's 1% and each standing approval in his soul.
+    - Prove the route to Atlas and to one other Head with a two-way ping that starts
+      no work, creates no ticket and touches no service. Read the actual reply;
+      an accepted message is not a reply.
 11. **Apply reviewed schedules** (an authorized operator). Use `orca automations create`
     to create each approved schedule paused, or `orca automations edit` for an existing one,
     following [Applying reviewed bot charters and schedules](#applying-reviewed-bot-charters-and-schedules)
@@ -800,3 +808,14 @@ findings within its authority.
 
 The current Head of Skills still needs this adoption check. To report adoption in a running
 chat, verify that chat separately.
+
+## Standing up a bot that is not a Head
+
+A bot that is not a Head reports to one owning Head. Its `SOUL.md` names that
+Head and says how to escalate: send the Head a question at `bot:<Head name>`
+with what it needs and why. The Head takes it to Atlas, another Head or David
+if needed. The bot gets no Head authority, and its `SOUL.md` does not carry
+the Heads' section.
+
+Prove its route to its owning Head with a two-way no-work ping that starts no
+work, creates no ticket and touches no service. Read the actual reply.
