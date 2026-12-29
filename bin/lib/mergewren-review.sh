@@ -11,7 +11,7 @@
 # once one with a verdict exists for the current head and returns 0 unless the fix-round
 # budget has been reached (exit 6); 1 on a GitHub error;
 # 2 when none arrived in time (PENDING); 3 for a draft, which MergeWren never reviews; 4, with
-# the comment printed, when the latest review comment has no "MergeWren: " verdict line; 5, with
+# the comment printed, when the latest review comment has neither a "MergeWren: " nor a "Mergepike: " verdict line; 5, with
 # the comment printed, when its verdict line is a final "MergeWren: no verdict — …" (the review
 # didn't complete, e.g. "review incomplete"): nothing follows it, and it isn't a pass; 6, with
 # the comment printed, on the fourth or later reviewed head with a non-mergeable verdict
@@ -23,7 +23,7 @@
 # The fix-round rules behind those lines are in docs/agents/code-review.md, "Fix rounds".
 mergewren_review() {
   local N=${1:-} R=${2:-} poll=${MERGEWREN_POLL_S:-60} wait=${MERGEWREN_WAIT_S:-1200}
-  local info h draft reviews selection round id body verdict now
+  local info h draft reviews selection round id body verdict result now
   # $SECONDS (bash and zsh) rather than summing sleeps, so a 0 s poll still times out.
   local deadline=$((SECONDS + wait))
   [ -n "$N" ] || { echo "usage: mergewren_review <pr> [owner/repo]" >&2; return 1; }
@@ -63,9 +63,10 @@ mergewren_review() {
       # queued) is final (eagle-hover-save#2, 2026-11-17). Only the verdict line is checked: a
       # finding may quote that text. `|| true`: grep finding no line exits 1, which would end a
       # caller running under `set -e` before exit 4.
-      verdict=$(printf '%s\n' "$body" | grep -m 1 '^MergeWren: ' || true)
-      case $verdict in
-        "MergeWren: no verdict"*"; full confirmation of "*" queued"*) ;;
+      verdict=$(printf '%s\n' "$body" | grep -m 1 -E '^(MergeWren|Mergepike): ' || true)
+      result=${verdict#*: }
+      case $result in
+        "no verdict"*"; full confirmation of "*" queued"*) ;;
         *)
           # A push during the lookup makes this the old head's review: start over on the new one.
           now=$(gh pr view "$N" -R "$R" --json headRefOid -q .headRefOid) \
@@ -73,14 +74,14 @@ mergewren_review() {
           if [ "$now" = "$h" ]; then
             printf '%s\n' "$body"
             [ -n "$verdict" ] || { echo "NO VERDICT LINE: MergeWren's comment has none; read it" >&2; return 4; }
-            case $verdict in
-              "MergeWren: no verdict"*)
+            case $result in
+              "no verdict"*)
                 echo "NO VERDICT: the review of $h didn't complete and isn't a pass; read the comment" >&2
                 return 5 ;;
             esac
             printf 'ROUND %s\n' "$round" >&2
-            case $verdict in
-              "MergeWren: mergeable"|"MergeWren: mergeable "*) return 0 ;;
+            case $result in
+              "mergeable"|"mergeable "*) return 0 ;;
             esac
             if [ "$round" -ge 4 ]; then
               echo "FIX-ROUND BUDGET REACHED: bring David the open findings; don't start another fix round" >&2

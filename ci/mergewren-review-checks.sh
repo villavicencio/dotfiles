@@ -83,11 +83,12 @@ done_() {
   rm -rf "$T"
 }
 
-MERGEABLE='MergeWren: mergeable — 0 open at medium+'
-PLACEHOLDER='MergeWren: no verdict — incremental round; full confirmation of `aaaaaaa` queued'
-INCOMPLETE='MergeWren: no verdict — review incomplete'
+run_scenarios() {
+MERGEABLE="$NAME: mergeable — 0 open at medium+"
+PLACEHOLDER="$NAME: no verdict — incremental round; full confirmation of \`aaaaaaa\` queued"
+INCOMPLETE="$NAME: no verdict — review incomplete"
 
-echo "== $SH"
+echo "== $SH / $NAME"
 
 echo "1. A verdict on the current head"
 f0=$fail; setup; state "$T" "$A" "$(comment 1 villavicencio "$A" "$MERGEABLE")"; run
@@ -126,11 +127,11 @@ check "says it isn't a pass" 'grep -q "^NO VERDICT: .*isn.t a pass" "$T/err"'
 done_
 
 echo "6. Other final no-verdict lines"
-for line in 'MergeWren: no verdict — incremental round, not a full review' \
-            'MergeWren: no verdict — the secret scan did not finish' \
-            'MergeWren: no verdict — the secret-scan record could not be verified'; do
+for line in "$NAME: no verdict — incremental round, not a full review" \
+            "$NAME: no verdict — the secret scan did not finish" \
+            "$NAME: no verdict — the secret-scan record could not be verified"; do
   f0=$fail; setup; state "$T" "$A" "$(comment 1 villavicencio "$A" "$line")"; run
-  check "returns 5: ${line#MergeWren: no verdict — }" '[ $RC = 5 ] && [ "$(polls)" = 1 ]'
+  check "returns 5: ${line#"$NAME: no verdict — "}" '[ $RC = 5 ] && [ "$(polls)" = 1 ]'
   done_
 done
 
@@ -166,7 +167,7 @@ check "a failed comment listing returns 1" '[ $RC = 1 ] && grep -q "^ERROR" "$T/
 done_
 
 echo "11. Fix-round notices and budget"
-NOT_MERGEABLE='MergeWren: not mergeable — 1 open at medium+'
+NOT_MERGEABLE="$NAME: not mergeable — 1 open at medium+"
 f0=$fail; setup
 first=$(comment 1 villavicencio "$A" "$MERGEABLE")
 second=$(comment 2 villavicencio "$B" "$NOT_MERGEABLE")
@@ -213,6 +214,12 @@ state "$T" "$A" \
   "$(jq -n '{id: 7, user: {login: "villavicencio"}, body: "<!-- mergewren:head=abc"}')"; run
 check "malformed new markers are ignored and keep ROUND 1" '[ $RC = 0 ] && grep -qx "ROUND 1" "$T/err" && grep -q "run=r1" "$T/out"'
 done_
+
+}
+
+for NAME in MergeWren Mergepike; do
+  run_scenarios
+done
 
 echo "$SH: $pass passed, $fail failed"
 [ "$fail" = 0 ]

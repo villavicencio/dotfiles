@@ -60,7 +60,7 @@ this repo, not just ticket work. Avoid committing directly to `master`.
   that line was removed. Check the finding against the current code. If it no longer
   applies, decline it as stale on its thread and in the PR body, then resolve the thread.
   Pushing another fix for it won't close it. **`MergeWren: no verdict — incremental round;
-  full confirmation of <sha> queued`** isn't a result either. A second comment with the same
+  full confirmation of <sha> queued`** is a placeholder under either prefix (`MergeWren: ` or `Mergepike: `). A second comment with the same
   head marker follows a few minutes later with the full review, and it can raise new
   findings: on #259, `d6c20dc`'s incremental round found nothing new, then its full
   confirmation found 3. Wait for the verdict after that placeholder. Any other `no verdict`
